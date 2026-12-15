@@ -229,9 +229,12 @@ export async function POST(req: Request) {
     if (process.env.GANDEO_DESKTOP_TOKEN && req.headers.get('origin') !== 'http://127.0.0.1:3267') {
       return NextResponse.json({error:'Invalid origin'}, {status:403});
     }
+    if (process.env.GANDEO_LOCAL !== '1' && !process.env.GANDEO_DESKTOP_TOKEN && body.personal !== undefined) {
+      return NextResponse.json({ error: 'Personal provider is only available in Gandeo Local' }, { status: 400 });
+    }
     const personal = process.env.GANDEO_DESKTOP_TOKEN
       ? await desktopProfile(farm.id, body.revision)
-      : parsePersonalChat(body.personal);
+      : (process.env.GANDEO_LOCAL === '1' ? parsePersonalChat(body.personal) : null);
     if (process.env.GANDEO_DESKTOP_TOKEN && !personal) {
       return NextResponse.json({content: userLocale === 'gl'
         ? 'Revisa a conexión de Gandiño en Configuración - Preferencias.'

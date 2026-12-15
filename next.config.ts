@@ -16,7 +16,15 @@ const nextConfig: NextConfig = {
       source: "/(.*)",
       headers: [
         ...securityHeaders.map(header => process.env.GANDEO_LOCAL === '1' && header.key === 'Content-Security-Policy'
-          ? { ...header, value: header.value.replaceAll('blob: https:', 'blob: http://127.0.0.1:3168 http://127.0.0.1:3268 https:').replace('upgrade-insecure-requests', '') }
+          ? {
+              ...header,
+              value: header.value
+                .replace("form-action 'self' https://checkout.stripe.com https://*.stripe.com;", "form-action 'self';")
+                .replace("script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://www.googletagmanager.com https://js.stripe.com https://cdn.jsdelivr.net;", "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: http://127.0.0.1:3168 http://127.0.0.1:3268;")
+                .replace("frame-src 'self' https://checkout.stripe.com https://js.stripe.com https://hooks.stripe.com https://billing.stripe.com;", "frame-src 'self';")
+                .replaceAll('blob: https:', 'blob: http://127.0.0.1:3168 http://127.0.0.1:3268 https:')
+                .replace('upgrade-insecure-requests', ''),
+            }
           : header),
         { key: "Vary", value: "Accept" },
       ],

@@ -1,13 +1,27 @@
+const ALLOWED_AUTH_HOSTS = new Set([
+  "app.gandeo.com",
+  "gandeo.com",
+  "www.gandeo.com",
+]);
+
 export function getSafeRedirectPath(value: FormDataEntryValue | string | null) {
   if (typeof value !== "string" || !value.startsWith("/")) {
     return "/dashboard";
   }
 
-  if (value.startsWith("//")) {
+  if (value.startsWith("//") || value.includes("\\") || /[\u0000-\u001f\u007f]/.test(value)) {
     return "/dashboard";
   }
 
-  return value;
+  try {
+    const parsed = new URL(value, "https://app.gandeo.com");
+    if (parsed.origin !== "https://app.gandeo.com") {
+      return "/dashboard";
+    }
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return "/dashboard";
+  }
 }
 
 type RequestHeaders = {
@@ -27,6 +41,13 @@ function isLocalHost(host: string | null) {
   );
 }
 
+function isAllowedHost(host: string | null) {
+  if (!host) return false;
+  const normalized = host.trim().toLowerCase();
+  if (isLocalHost(normalized)) return true;
+  return ALLOWED_AUTH_HOSTS.has(normalized);
+}
+
 export function getAuthRedirectOrigin(headersList: RequestHeaders) {
   const configuredOrigin =
     process.env.NEXT_PUBLIC_APP_URL ?? process.env.NEXT_PUBLIC_SITE_URL;
@@ -44,8 +65,15 @@ export function getAuthRedirectOrigin(headersList: RequestHeaders) {
 
   const origin = headersList.get("origin");
   if (origin) {
-    return removeTrailingSlash(origin);
+    try {
+      const parsed = new URL(origin);
+      if (isAllowedHost(parsed.host)) {
+        return removeTrailingSlash(parsed.origin);
+      }
+    } catch {
+      // Ignore malformed origin header
+    }
   }
 
-  return host ? `${protocol}://${host}` : null;
+  return isAllowedHost(host) ? `https://${host}` : null;
 }

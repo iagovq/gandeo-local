@@ -20,11 +20,13 @@ function compatibleBase(provider, address) {
   if (typeof address !== 'string' || address.length > 512) throw Error('address');
   const url = new URL(address);
   if (url.username || url.password || url.search || url.hash || !/^https?:$/.test(url.protocol)) throw Error('address');
-  const loopback = ['localhost','127.0.0.1','[::1]'].includes(url.hostname);
+  const host = url.hostname.toLowerCase();
+  const loopback = ['localhost','127.0.0.1','[::1]'].includes(host);
+  const blockedRemoteHost = loopback || host === '0.0.0.0' || host === '[::]' || host.startsWith('127.') || host.startsWith('169.254.') || host.startsWith('[fe80:');
   if (provider === 'local') {
     if (!loopback || ['3267','3268','3167','3168'].includes(url.port)) throw Error('local');
-    if (url.hostname === 'localhost' && url.protocol === 'http:') url.hostname='127.0.0.1';
-  } else if (provider !== 'remote' || loopback || url.protocol !== 'https:') throw Error('https');
+    if (host === 'localhost' && url.protocol === 'http:') url.hostname='127.0.0.1';
+  } else if (provider !== 'remote' || blockedRemoteHost || url.protocol !== 'https:') throw Error('https');
   const path = url.pathname.replace(/\/+$/, '').replace(/\/(models|chat\/completions)$/, '');
   return url.origin+(path || '/v1');
 }

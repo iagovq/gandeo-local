@@ -62,6 +62,10 @@ next-env.d.ts
 skills-lock.json
 .env*.local
 .env*
+!.env.example
+
+# Gandeo Local user data directory
+.gandeo-personal/
 
 # Artefactos de los bots QA/seguridad
 .qa/

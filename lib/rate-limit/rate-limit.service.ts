@@ -29,6 +29,8 @@ type RateLimitAction =
   | 'mcp.connection'
   | 'mcp.request'
   | 'billing.checkout'
+  | 'billing.portal'
+  | 'calendar.feed'
   | 'email.inbound'
   | 'email.invite'
   | 'email.invite.resend'
@@ -75,6 +77,8 @@ const defaultLimits: Record<RateLimitAction, RateLimitConfig> = {
   'mcp.connection': { limit: 10, windowSeconds: 60 * 60 },
   'mcp.request': { limit: 300, windowSeconds: 60 * 60 },
   'billing.checkout': { limit: 8, windowSeconds: 60 * 60 },
+  'billing.portal': { limit: 15, windowSeconds: 60 * 60 },
+  'calendar.feed': { limit: 60, windowSeconds: 60 * 60 },
   'email.inbound': { limit: 30, windowSeconds: 60 * 60 },
   'email.invite': { limit: 10, windowSeconds: 60 * 60 },
   'email.invite.resend': { limit: 10, windowSeconds: 60 * 60 },

@@ -3,10 +3,6 @@ import { createClient } from '@/lib/supabase/server';
 import { getChatbotRemainingLimit } from '@/lib/ai/ai-limits.service';
 import { getDocumentAnalysisQuotaForUser } from '@/lib/ai/document-analysis-quota.service';
 
-function getErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : 'Internal Server Error';
-}
-
 export async function GET() {
   try {
     const supabase = await createClient();
@@ -24,6 +20,6 @@ export async function GET() {
     return NextResponse.json({ ...limits, documentAnalysis });
   } catch (error: unknown) {
     console.error('Limits API Error:', error);
-    return NextResponse.json({ error: getErrorMessage(error) }, { status: 500 });
+    return NextResponse.json({ error: 'limits_unavailable' }, { status: 500 });
   }
 }

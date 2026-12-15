@@ -13,7 +13,9 @@ export async function GET(
     const signedUrl = await getEvidenceAssetSignedUrl(assetId, {
       download: request.nextUrl.searchParams.get('download') === '1',
     });
-    return NextResponse.redirect(signedUrl, 307);
+    const response = NextResponse.redirect(signedUrl, 307);
+    response.headers.set('Cache-Control', 'private, no-store');
+    return response;
   } catch {
     return new NextResponse('Evidence not found', { status: 404 });
   }

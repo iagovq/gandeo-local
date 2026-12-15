@@ -83,7 +83,7 @@ jobs:
             installer/dist/*.AppImage
             installer/dist/*.exe
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || inputs.certified) && github.ref == 'refs/heads/main'
     needs: installer
     runs-on: ubuntu-latest
     permissions:
@@ -99,10 +99,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          CERTIFIED: ${{ inputs.certified || false }}
         run: |
           set -euo pipefail
           version=$(gh api "repos/$GH_REPO/contents/installer/package.json?ref=$GITHUB_SHA" --jq .content | base64 -d | jq -r .version)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           files=("Gandeo-$version-mac-arm64.dmg" "Gandeo-$version-mac-x64.dmg" "Gandeo-$version-linux-x86_64.AppImage" "Gandeo-$version-win-x64.exe")
           sha256sum "${files[@]}" > SHA256SUMS.txt
-          gh release create "v$version" --target "$GITHUB_SHA" --prerelease --title "Gandeo - $version" --notes "Versión de prueba sin certificados comerciales. Haz una copia antes de actualizar. Instala el EXE en Windows, el AppImage en Linux o el DMG correspondiente a tu Mac. [Manual de Gandeo](https://github.com/iagovq/gandeo-local/blob/main/docs/guia-local.md)" "${files[@]}" SHA256SUMS.txt
+          if [ "$CERTIFIED" = "true" ]; then
+            gh release create "v$version-certified" --target "$GITHUB_SHA" --title "Gandeo - $version - Firmada" --notes "Instaladores firmados para Windows y macOS. Haz una copia antes de actualizar. Instala el EXE en Windows, el AppImage en Linux o el DMG correspondiente a tu Mac. [Manual de Gandeo](https://github.com/iagovq/gandeo-local/blob/main/docs/guia-local.md)" "${files[@]}" SHA256SUMS.txt
+          else
+            gh release create "v$version" --target "$GITHUB_SHA" --prerelease --title "Gandeo - $version" --notes "Versión de prueba sin certificados comerciales. Haz una copia antes de actualizar. Instala el EXE en Windows, el AppImage en Linux o el DMG correspondiente a tu Mac. [Manual de Gandeo](https://github.com/iagovq/gandeo-local/blob/main/docs/guia-local.md)" "${files[@]}" SHA256SUMS.txt
+          fi

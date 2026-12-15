@@ -73,14 +73,11 @@ export async function recordAuditEvent(input: AuditEventInput) {
       throw error;
     }
   } catch (error) {
-    if (process.env.NODE_ENV === 'development') {
-      console.warn('[gandeo:audit] event_not_recorded', {
-        action: input.action,
-        entityType: input.entityType,
-        entityId: input.entityId,
-        error: error instanceof Error ? error.message : 'unknown_error',
-      });
-    }
+    console.error('[gandeo:audit] event_not_recorded', {
+      action: input.action,
+      entityType: input.entityType,
+      code: typeof error === 'object' && error !== null && 'code' in error ? String((error as { code?: unknown }).code ?? '') : 'unknown',
+    });
   }
 }
 
@@ -103,14 +100,11 @@ export async function recordAuditEventAdmin(input: AuditEventInput) {
       throw error;
     }
   } catch (error) {
-    if (process.env.NODE_ENV === 'development') {
-      console.warn('[gandeo:audit] admin_event_not_recorded', {
-        action: input.action,
-        entityType: input.entityType,
-        entityId: input.entityId,
-        error: error instanceof Error ? error.message : 'unknown_error',
-      });
-    }
+    console.error('[gandeo:audit] admin_event_not_recorded', {
+      action: input.action,
+      entityType: input.entityType,
+      code: typeof error === 'object' && error !== null && 'code' in error ? String((error as { code?: unknown }).code ?? '') : 'unknown',
+    });
   }
 }
 

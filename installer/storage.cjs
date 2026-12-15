@@ -1,4 +1,8 @@
-const {createHmac} = require('node:crypto');
+const {createHash,createHmac,timingSafeEqual} = require('node:crypto');
+const safeEqual = (a,b) => typeof a === 'string' && typeof b === 'string' && timingSafeEqual(
+  createHash('sha256').update(a).digest(),
+  createHash('sha256').update(b).digest(),
+);
 async function storage(db,secret,userToken,serviceToken,request) {
   const url = new URL(request.url);
   const parts = url.pathname.slice('/storage/v1/object/'.length).split('/').map(decodeURIComponent);
@@ -7,12 +11,13 @@ async function storage(db,secret,userToken,serviceToken,request) {
   const name = parts.join('/');
   const args = [bucket,name];
   const auth = request.headers.get('authorization');
-  const role = auth === 'Bearer '+userToken ? 'authenticated' : auth === 'Bearer '+serviceToken ? 'service_role' : null;
+  const role = safeEqual(auth, 'Bearer '+userToken) ? 'authenticated' : safeEqual(auth, 'Bearer '+serviceToken) ? 'service_role' : null;
   const signed = op==='sign' && request.method==='GET';
   const signature = expires => createHmac('sha256',secret).update(JSON.stringify([bucket,name,expires])).digest('hex');
   if (signed) {
     const [expires,mac] = (url.searchParams.get('token') || '').split('.');
-    if (Number(expires)<Date.now() || signature(expires)!==mac) return new Response(null,{status:403});
+    const expiresNum = Number(expires);
+    if (!Number.isFinite(expiresNum) || expiresNum < Date.now() || !safeEqual(signature(expires), mac)) return new Response(null,{status:403});
   } else if (!role) return new Response(null,{status:401});
   const client=await db.pool.connect();
   try {

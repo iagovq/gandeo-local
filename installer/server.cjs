@@ -2,7 +2,11 @@ const http = require('node:http');
 const {basename,dirname,join} = require('node:path');
 const {spawn} = require('node:child_process');
 const {once} = require('node:events');
-const {randomBytes,createHmac} = require('node:crypto');
+const {randomBytes,createHash,createHmac,timingSafeEqual} = require('node:crypto');
+const safeEqual = (a,b) => typeof a === 'string' && typeof b === 'string' && timingSafeEqual(
+  createHash('sha256').update(a).digest(),
+  createHash('sha256').update(b).digest(),
+);
 const {setTimeout:delay} = require('node:timers/promises');
 const {database,freePort,host} = require('./database.cjs');
 const {storage} = require('./storage.cjs');
@@ -65,8 +69,8 @@ async function start(bundle,root,notice=()=>{},assistant) {
         if(req.headers.host!=='127.0.0.1:3268') {res.writeHead(403).end();return;}
         const url=new URL(api+req.url);
         const auth=req.headers.authorization;
-        const isUser=auth==='Bearer '+userToken;
-        const admin=auth==='Bearer '+serviceToken;
+        const isUser=safeEqual(auth,'Bearer '+userToken);
+        const admin=safeEqual(auth,'Bearer '+serviceToken);
         if(assistant && admin && req.method==='POST' && url.pathname==='/internal/assistant'){
           const profile=await assistant.credentials(url.searchParams.get('farm'),url.searchParams.get('revision')).catch(()=>null);
           res.writeHead(profile?200:409,{'Content-Type':'application/json','Cache-Control':'no-store'});
@@ -90,7 +94,7 @@ async function start(bundle,root,notice=()=>{},assistant) {
         const request=new Request(url,{method:req.method,headers:req.headers,body:size ? Buffer.concat(chunks) : undefined});
         let response;
         if(url.pathname.startsWith('/storage/v1/object/')) response=await storage(db,secret,userToken,serviceToken,request);
-        else if(url.pathname==='/auth/v1/token' && req.method==='POST' && (await request.json()).password===password) {
+        else if(url.pathname==='/auth/v1/token' && req.method==='POST' && safeEqual((await request.json()).password,password)) {
           response=Response.json({access_token:userToken,refresh_token:nonce(),expires_in:31536000,token_type:'bearer',user});
         } else if((url.pathname==='/auth/v1/user' && isUser) || (admin && url.pathname==='/auth/v1/admin/users/'+user.id)) response=Response.json(user);
         else if(url.pathname==='/auth/v1/logout' && isUser) response=new Response(null,{status:204});
@@ -112,7 +116,7 @@ async function start(bundle,root,notice=()=>{},assistant) {
     const web=launch(helper,['--optimize-for-size','--max-semi-space-size=4','server.js'],{
       GANDEO_CODEX_BIN:join(root,'..','Codex'),UV_THREADPOOL_SIZE:'2',MALLOC_ARENA_MAX:'2',ELECTRON_RUN_AS_NODE:'1',NODE_ENV:'production',PORT:'3267',HOSTNAME:host,GANDEO_LOCAL:'1',NEXT_TELEMETRY_DISABLED:'1',
       GANDEO_READY_NONCE:probe,GANDEO_DESKTOP_TOKEN:key,GANDEO_SESSION_PASSWORD:password,SUPABASE_SERVICE_ROLE_KEY:serviceToken,
-      BILLING_INTERNAL_ACCESS_EMAILS:user.email,NEXT_PUBLIC_SUPABASE_URL:api,NEXT_PUBLIC_SUPABASE_ANON_KEY:'gandeo-local',
+      NEXT_PUBLIC_SUPABASE_URL:api,NEXT_PUBLIC_SUPABASE_ANON_KEY:'gandeo-local',
       NEXT_PUBLIC_APP_URL:origin,NEXT_PUBLIC_SITE_URL:origin
     },join(bundle,'web'));
     await ready(web,origin+'/api/desktop/ready',{},async r=>r.ok && await r.text()===probe);

@@ -17,9 +17,15 @@ export type McpAuthorization = {
 export async function assertMcpAuthorization(expected: McpAuthorization) {
   const admin = createAdminClient();
   const { data: key, error: keyError } = await admin.from('api_keys')
-    .select('id,user_id,farm_id,access_level').eq('id', expected.keyId).maybeSingle();
+    .select('*').eq('id', expected.keyId).maybeSingle();
   if (keyError || !key || key.user_id !== expected.userId || key.farm_id !== expected.farmId) {
     throw new Error('mcp_key_revoked');
+  }
+  const expiresAt = typeof (key as { expires_at?: unknown }).expires_at === 'string'
+    ? (key as { expires_at: string }).expires_at
+    : null;
+  if (expiresAt && new Date(expiresAt).getTime() <= Date.now()) {
+    throw new Error('mcp_key_expired');
   }
   const { data: farm, error: farmError } = await admin.from('farms')
     .select('id').eq('id', expected.farmId).is('deleted_at', null).maybeSingle();

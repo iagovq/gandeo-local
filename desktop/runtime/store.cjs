@@ -39,7 +39,10 @@ function openStore(file) {
     original(farm, id) {
       return db.prepare("SELECT original,body FROM entry WHERE farm=? AND id=? AND kind='Documento'").get(farm, id);
     },
-    backup(target) { db.prepare('VACUUM INTO ?').run(target); },
+    backup(target) {
+      db.prepare('VACUUM INTO ?').run(target);
+      try { require('node:fs').chmodSync(target, 0o600); } catch {}
+    },
     close() { db.close(); },
   };
 }

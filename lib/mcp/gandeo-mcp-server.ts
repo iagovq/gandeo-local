@@ -456,9 +456,17 @@ function toolError(error: unknown, prefix = 'Error') {
   };
 }
 
+const SENSITIVE_MCP_READ_TABLES = new Set([
+  'transactions',
+  'documents',
+  'contacts',
+  'audit_events',
+]);
+
 async function audit(input: {
   farmId: string;
   userId: string;
+  keyId?: string;
   action: string;
   entityType: string;
   entityId?: string | null;
@@ -473,6 +481,7 @@ async function audit(input: {
     entityId: input.entityId ?? null,
     metadata: {
       source: 'mcp',
+      ...(input.keyId ? { keyId: input.keyId } : {}),
       ...input.metadata,
     },
   });
@@ -589,6 +598,16 @@ export function createMcpServer(userId: string, allowedFarmId: string, accessLev
 
         const { data, error } = await query;
         if (error) return { content: [{ type: "text", text: `Error: ${error.message}` }] };
+        if (SENSITIVE_MCP_READ_TABLES.has(table)) {
+          await audit({
+            farmId: allowedFarmId,
+            userId,
+            keyId,
+            action: 'mcp.records.read',
+            entityType: table,
+            metadata: { table, rowCount: data?.length ?? 0, limit: limit ?? 100 },
+          });
+        }
         return { content: [{ type: "text", text: JSON.stringify(data ?? [], null, 2) }] };
       } catch (error) {
         return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : String(error)}` }] };
@@ -632,6 +651,16 @@ export function createMcpServer(userId: string, allowedFarmId: string, accessLev
           const { data, error } = await query;
           snapshot[table] = error ? { error: error.message } : data ?? [];
         }
+
+        await audit({
+          farmId: allowedFarmId,
+          userId,
+          keyId,
+          action: 'mcp.farm_snapshot.read',
+          entityType: 'farm',
+          entityId: allowedFarmId,
+          metadata: { limitPerTable: limit, tableCount: tableNames.length },
+        });
 
         return { content: [{ type: "text", text: JSON.stringify(snapshot, null, 2) }] };
       } catch (error) {

@@ -1,6 +1,11 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
 import { getCalendarEventsForFarm } from '@/lib/domain/calendar/calendar.service';
+import {
+  enforceRateLimit,
+  getClientIp,
+  RateLimitUnavailableError,
+} from '@/lib/rate-limit/rate-limit.service';
+import { createAdminClient } from '@/lib/supabase/admin';
 
 function formatICSDate(dateStr: string) {
   // Format: YYYYMMDD
@@ -50,17 +55,20 @@ export async function GET(
       return new NextResponse('Invalid token', { status: 400 });
     }
 
-    // Create a service role client to bypass RLS since this is a public feed
-    const supabaseAdmin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    );
+    await enforceRateLimit({
+      action: 'calendar.feed',
+      identifiers: [getClientIp(request.headers), token],
+    });
 
-    // Get farm by token
+    // Use server-only admin client to bypass RLS for token-authenticated public feed
+    const supabaseAdmin = createAdminClient();
+
+    // Get active farm by token (exclude soft-deleted farms)
     const { data: farm, error: farmError } = await supabaseAdmin
       .from('farms')
       .select('id, name')
       .eq('calendar_token', token)
+      .is('deleted_at', null)
       .single();
 
     if (farmError || !farm) {
@@ -69,15 +77,16 @@ export async function GET(
 
     // Get events using the admin client
     const events = await getCalendarEventsForFarm(farm.id, supabaseAdmin);
+    const safeFarmName = farm.name.replace(/[\r\n]+/g, ' ').trim();
 
     // Generate ICS content
     const icsContent = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
-      `PRODID:-//Gandeo//${farm.name.replace(/[^a-zA-Z0-9]/g, '')} Calendar//ES`,
+      `PRODID:-//Gandeo//${safeFarmName.replace(/[^a-zA-Z0-9]/g, '')} Calendar//ES`,
       'CALSCALE:GREGORIAN',
       'METHOD:PUBLISH',
-      `X-WR-CALNAME:Gandeo - ${farm.name}`,
+      `X-WR-CALNAME:Gandeo - ${escapeICS(safeFarmName)}`,
     ];
 
     const now = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
@@ -130,6 +139,12 @@ export async function GET(
       },
     });
   } catch (error) {
+    if (error instanceof RateLimitUnavailableError) {
+      return new NextResponse('Service Unavailable', { status: 503 });
+    }
+    if (error instanceof Error && error.message === 'rate_limited') {
+      return new NextResponse('Too Many Requests', { status: 429 });
+    }
     console.error('Error generating calendar feed:', error);
     return new NextResponse('Internal Server Error', { status: 500 });
   }

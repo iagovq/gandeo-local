@@ -133,7 +133,9 @@ async function backup(){
     await services.close(); services=null;
     await fs.cp(root,dest,{recursive:true,errorOnExist:true,force:false});
     await fs.writeFile(join(dest,'copia-completa.txt'),'Gandeo Local - PostgreSQL 17');
-    status('Copia guardada en '+dest);
+    await fs.chmod(dest,0o700).catch(()=>{});
+    await fs.chmod(join(dest,'instance.json'),0o600).catch(()=>{});
+    status('Copia guardada en '+dest+' (guárdala en un lugar privado: contiene datos y documentos sin cifrar).');
   }catch{status('No se pudo guardar la copia. Revisa el espacio disponible.');}
   finally{finished();}
 }
@@ -157,6 +159,8 @@ async function restore(){
     await fs.cp(src,tmp,{recursive:true,filter:async p=>{if((await fs.lstat(p)).isSymbolicLink())throw Error();return true;}});
     await fs.unlink(join(tmp,'copia-completa.txt'));
     await fs.rename(tmp,root);
+    await fs.chmod(root,0o700).catch(()=>{});
+    await fs.chmod(join(root,'instance.json'),0o600).catch(()=>{});
     status('Copia restaurada. Ya puedes abrir Gandeo Local.');
   }catch{status('No se pudo restaurar. Selecciona una copia válida.');}
   finally{finished();}

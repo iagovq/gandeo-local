@@ -45,7 +45,8 @@ export async function assertFileSignature(file: File, mimeType: string) {
         return ascii(bytes, 0, 4) === 'RIFF' && ascii(bytes, 8, 4) === 'WEBP';
       case 'image/heic':
       case 'image/heif': {
-        const brand = ascii(bytes, 4, 4);
+        if (ascii(bytes, 4, 4) !== 'ftyp') return false;
+        const brand = ascii(bytes, 8, 4);
         return ['heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1'].includes(brand);
       }
       case 'application/msword':

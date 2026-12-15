@@ -43,7 +43,14 @@ export async function proxy(request: NextRequest) {
       : "0",
   );
 
-  if (!request.nextUrl.pathname.includes("/dashboard")) {
+  const requiresSessionRefresh =
+    request.nextUrl.pathname.includes("/dashboard") ||
+    request.nextUrl.pathname === "/admin" ||
+    request.nextUrl.pathname.startsWith("/admin/") ||
+    /^\/(es|gl)\/admin(\/|$)/.test(request.nextUrl.pathname) ||
+    /^\/(es|gl)\/documents(\/|$)/.test(request.nextUrl.pathname);
+
+  if (!requiresSessionRefresh) {
     const response = NextResponse.next({
       request: {
         headers: requestHeaders,
