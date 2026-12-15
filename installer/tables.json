@@ -1,0 +1,8 @@
+[
+ "lots","contacts","animals","documents","document_files","document_animals","animal_photos","animal_note_versions","animal_events","animal_lot_memberships","weight_records",
+ "medications","treatments","heat_detections","breeding_events","pregnancy_checks","gestation_events","births","birth_offspring","lot_sire_exposures",
+ "pastures","cadastral_parcels","pasture_zones","pasture_sectors","pasture_rotations","pasture_rest_settings","operational_units","operational_unit_parcels","operational_unit_pastures","grazing_occupations","field_activities","field_mowing_details","evidence_assets","field_activity_evidence","custom_calendar_events",
+ "feed_products","feed_plans","feed_plan_lines","feed_plan_lot_assignments","feed_stock_movements","animal_feed_assignments","animal_feed_overrides","animal_feed_records",
+ "transactions","transaction_animals","production_cost_profiles","production_cost_entries","animal_market_profiles",
+ "dairy_tanks","dairy_lactations","milk_production_records","milk_exclusion_periods","milk_contracts","milk_contract_versions","milk_deliveries","milk_delivery_tanks","milk_samples","milk_settlements","milk_settlement_lines","udder_health_events","dairy_products","dairy_batches","dairy_batch_ingredients","dairy_batch_milk_inputs","dairy_batch_outputs","dairy_inventory_movements","dairy_cuaderno_entries"
+]

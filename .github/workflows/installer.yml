@@ -1,0 +1,108 @@
+name: Gandeo - Instaladores
+on:
+  push:
+    branches: [main]
+    paths: ['app/**','lib/**','components/**','public/**','messages/**','installer/**','desktop/**','supabase/migrations/**','package*.json','*.ts','.github/workflows/installer.yml']
+  workflow_dispatch:
+    inputs:
+      certified:
+        type: boolean
+        default: false
+        description: Exigir certificados comerciales
+permissions:
+  contents: read
+jobs:
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+            installer/package-lock.json
+      - run: npm ci --no-audit
+      - if: runner.os == 'Linux'
+        run: npm run lint && npm test
+      - run: npm ci --no-audit --prefix desktop
+      - run: npm ci --no-audit --prefix installer
+      - run: node -p "require('./desktop/node_modules/electron')"
+      - run: npm run prepare:app --prefix installer
+      - run: node node_modules/playwright/cli.js install chromium
+      - run: node installer/transfer-test.cjs
+      - run: node installer/smoke.cjs
+      - if: ${{ !inputs.certified || runner.os == 'Linux' }}
+        run: npm run package --prefix installer
+      - if: inputs.certified && runner.os == 'macOS' && github.ref == 'refs/heads/main'
+        env:
+          GANDEO_SIGNED: '1'
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          npm run package --prefix installer
+          spctl --assess --type execute installer/dist/mac*/Gandeo.app
+          xcrun stapler validate installer/dist/mac*/Gandeo.app
+      - if: inputs.certified && runner.os == 'Windows' && github.ref == 'refs/heads/main'
+        env:
+          GANDEO_SIGNED: '1'
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          npm run package --prefix installer
+          if ((Get-AuthenticodeSignature (Get-Item installer/dist/*.exe)).Status -ne 'Valid') {throw 'Firma no válida'}
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a node installer/verify.cjs "$PWD/installer/dist/linux-unpacked/gandeo-personal"
+      - if: runner.os == 'Windows'
+        run: node installer/verify.cjs "$PWD/installer/dist/win-unpacked/Gandeo.exe"
+      - if: runner.os == 'macOS'
+        run: node installer/verify.cjs "$PWD"/installer/dist/mac*/Gandeo.app/Contents/MacOS/Gandeo
+      - if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict installer/dist/mac*/Gandeo.app
+          hdiutil verify installer/dist/*.dmg
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Gandeo-${{ runner.os }}-${{ runner.arch }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            installer/dist/*.dmg
+            installer/dist/*.AppImage
+            installer/dist/*.exe
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: Gandeo-*
+          merge-multiple: true
+          path: packages
+      - name: Publicar los cuatro paquetes verificados
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(gh api "repos/$GH_REPO/contents/installer/package.json?ref=$GITHUB_SHA" --jq .content | base64 -d | jq -r .version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          files=("Gandeo-$version-mac-arm64.dmg" "Gandeo-$version-mac-x64.dmg" "Gandeo-$version-linux-x86_64.AppImage" "Gandeo-$version-win-x64.exe")
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          gh release create "v$version" --target "$GITHUB_SHA" --prerelease --title "Gandeo - $version" --notes "Versión de prueba sin certificados comerciales. Haz una copia antes de actualizar. Instala el EXE en Windows, el AppImage en Linux o el DMG correspondiente a tu Mac. [Manual de Gandeo](https://github.com/iagovq/gandeo-local/blob/main/docs/guia-local.md)" "${files[@]}" SHA256SUMS.txt

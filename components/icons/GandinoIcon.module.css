@@ -1,0 +1,65 @@
+.wrapper {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.lightImg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+
+.darkImg {
+  display: none;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+
+:global(.dark) .lightImg {
+  display: none;
+}
+
+:global(.dark) .darkImg {
+  display: block;
+}
+
+/* Force Light variant */
+.forceLight .lightImg {
+  display: block !important;
+}
+.forceLight .darkImg {
+  display: none !important;
+}
+
+/* Force Dark variant */
+.forceDark .lightImg {
+  display: none !important;
+}
+.forceDark .darkImg {
+  display: block !important;
+}
+
+/* On-Primary variant (inverted: light lines on dark-green bg in light mode; dark lines on mint bg in dark mode) */
+.onPrimary .lightImg {
+  display: none;
+}
+.onPrimary .darkImg {
+  display: block;
+}
+
+:global(.dark) .onPrimary .lightImg {
+  display: block;
+}
+:global(.dark) .onPrimary .darkImg {
+  display: none;
+}

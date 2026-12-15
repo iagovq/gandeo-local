@@ -1,0 +1,23 @@
+{
+  "name": "gandeo-personal",
+  "version": "0.4.7",
+  "productName": "Gandeo",
+  "description": "Gandeo - Gesti\u00f3n ganadera local",
+  "author": "Gandeo",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "prepare:app": "node native.mjs && node prepare.mjs",
+    "test": "node smoke.cjs && node verify.cjs",
+    "package": "node build.cjs"
+  },
+  "dependencies": {
+    "pg": "8.16.3"
+  },
+  "optionalDependencies": {
+    "@embedded-postgres/darwin-arm64": "17.12.0-beta.19",
+    "@embedded-postgres/darwin-x64": "17.12.0-beta.19",
+    "@embedded-postgres/linux-x64": "17.12.0-beta.19",
+    "@embedded-postgres/windows-x64": "17.12.0-beta.19"
+  }
+}

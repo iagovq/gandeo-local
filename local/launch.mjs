@@ -1,0 +1,11 @@
+import {existsSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+process.chdir(fileURLToPath(new URL('../',import.meta.url)));
+const windows = process.platform === 'win32';
+const npm = (args)=> execFileSync(windows?'npm.cmd':'npm',args,{shell:windows,stdio:'inherit'});
+execFileSync('docker',['info','--format','{{.ServerVersion}}'],{stdio:'inherit'});
+if (!existsSync('node_modules/next/dist/bin/next')) npm(['ci']);
+if (!existsSync('desktop/node_modules/electron')) npm(['--prefix','desktop','ci']);
+process.argv[2] = 'desktop';
+await import('./run.mjs');

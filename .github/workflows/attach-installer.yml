@@ -1,0 +1,52 @@
+name: Gandeo - Adjuntar instalador probado al borrador
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Número de ejecución de Instaladores
+        required: true
+      tag:
+        description: Etiqueta del borrador
+        required: true
+      platform:
+        description: Plataforma
+        type: choice
+        options: [Linux-X64, Windows-X64, macOS-X64, macOS-ARM64]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  attach:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.build }}
+      TAG: ${{ inputs.tag }}
+      PLATFORM: ${{ inputs.platform }}
+    steps:
+      - name: Validar origen, versión y borrador
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq 'select(.path==".github/workflows/installer.yml" and (.event=="workflow_dispatch" or .event=="push") and .head_branch=="main" and .head_repository.full_name==.repository.full_name) | .head_sha')
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(gh release view "$TAG" --json isDraft,targetCommitish --jq 'select(.isDraft)|.targetCommitish')" == "$sha" ]]
+      - name: Adjuntar solo el paquete de la plataforma
+        run: |
+          set -euo pipefail
+          case "$PLATFORM" in
+            Linux-X64) suffix=linux-x86_64.AppImage; runner=ubuntu-22.04 ;;
+            Windows-X64) suffix=win-x64.exe; runner=windows-latest ;;
+            macOS-X64) suffix=mac-x64.dmg; runner=macos-15-intel ;;
+            macOS-ARM64) suffix=mac-arm64.dmg; runner=macos-latest ;;
+            *) exit 1 ;;
+          esac
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" --jq '.jobs[]|select(.conclusion=="success")|.name' | grep -Fx "installer ($runner)"
+          file="Gandeo-${TAG#v}-$suffix"
+          gh run download "$RUN_ID" -n "Gandeo-$PLATFORM" -D packages
+          [[ -f "packages/$file" && ! -L "packages/$file" ]]
+          sha256sum "packages/$file"
+          gh release upload "$TAG" "packages/$file"

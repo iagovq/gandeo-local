@@ -1,0 +1,13 @@
+{
+  "name": "gandeo-desktop",
+  "productName": "Gandeo",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Gandeo - Gestión de explotaciones ganaderas",
+  "author": "Gandeo",
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.61.1"
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "name": "gandeo-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "test": "node --import ./tests/register-loader.mjs --test tests/*.test.mjs",
+    "local": "node local/run.mjs",
+    "local:app": "node local/launch.mjs",
+    "local:servidor": "node local/run.mjs server",
+    "local:compilar": "node local/run.mjs build",
+    "local:parar": "node local/run.mjs stop",
+    "local:clave": "node local/run.mjs key"
+  },
+  "dependencies": {
+    "@e965/xlsx": "^0.20.3",
+    "@huggingface/transformers": "^4.3.2",
+    "@modelcontextprotocol/sdk": "1.32.0",
+    "@react-pdf/renderer": "^4.5.1",
+    "@supabase/ssr": "^0.10.3",
+    "@supabase/supabase-js": "^2.105.4",
+    "canvas-confetti": "^1.9.4",
+    "framer-motion": "^12.40.0",
+    "lucide-react": "^1.21.0",
+    "mammoth": "^1.12.0",
+    "maplibre-gl": "^6.6.0",
+    "next": "16.4.6",
+    "officeparser": "^7.5.1",
+    "pdf-parse": "^2.4.5",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "react-markdown": "^10.1.0",
+    "recharts": "^3.8.1",
+    "server-only": "^0.0.1",
+    "sharp": "0.35.5",
+    "thinking-orbs": "^0.1.1",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.61.1",
+    "@tailwindcss/postcss": "4.3.3",
+    "@types/canvas-confetti": "^1.9.0",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.4.1",
+    "tailwindcss": "^4",
+    "typescript": "^5"
+  },
+  "overrides": {
+    "postcss": "8.5.24",
+    "fast-uri": "3.1.9",
+    "hono": "4.13.16",
+    "ip-address": "10.7.4",
+    "officeparser": {
+      ".": "$officeparser",
+      "pdfjs-dist": "6.2.108"
+    },
+    "@hono/node-server": "2.1.6",
+    "sharp": "$sharp",
+    "minimatch@3.1.5": {
+      "brace-expansion": "1.1.21"
+    },
+    "minimatch@10.2.5": {
+      "brace-expansion": "5.0.12"
+    }
+  }
+}

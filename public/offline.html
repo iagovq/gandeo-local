@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b1711" />
+    <title>Gandeo · Sin conexión</title>
+    <style>
+      :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-width: 320px; min-height: 100vh; background: #0b1711; color: #f3f7f3; }
+      main { width: min(100% - 32px, 980px); margin: 0 auto; padding: 28px 0 64px; }
+      .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+      .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; letter-spacing: -.02em; }
+      .mark { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 14px; background: #79d39b; color: #092015; font-size: 22px; }
+      .connection { border: 1px solid #31523f; border-radius: 999px; padding: 9px 13px; color: #9fe2b7; font-size: 12px; font-weight: 700; }
+      .hero { padding: 22px; border: 1px solid #294336; border-radius: 28px; background: #132119; box-shadow: 0 24px 80px rgb(0 0 0 / 25%); }
+      h1 { margin: 0; font-size: clamp(26px, 5vw, 38px); letter-spacing: -.05em; }
+      p { margin: 9px 0 0; color: #aebdb1; line-height: 1.55; }
+      .hint { margin-top: 18px; padding: 12px 14px; border-radius: 16px; background: rgb(121 211 155 / 10%); color: #c7edd3; font-size: 13px; }
+      .storage { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+      .storage-item { padding: 12px 14px; border: 1px solid #294336; border-radius: 16px; background: rgb(8 21 14 / 32%); }
+      .storage-item strong { display: block; font-size: 13px; }
+      .storage-item span { display: block; margin-top: 4px; color: #aebdb1; font-size: 12px; line-height: 1.45; }
+      .nav { display: flex; gap: 8px; overflow-x: auto; padding: 18px 0 3px; scrollbar-width: thin; }
+      .nav button, .farm-choice, .retry { border: 0; border-radius: 999px; padding: 11px 14px; background: #1b3025; color: #c7d8cb; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+      .nav button[aria-current="page"], .farm-choice:hover, .retry { background: #79d39b; color: #092015; }
+      .content { margin-top: 15px; }
+      .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+      .metric, .panel, .empty { border: 1px solid #294336; border-radius: 20px; background: #132119; }
+      .metric { padding: 16px; }
+      .metric strong { display: block; font-size: 25px; letter-spacing: -.04em; }
+      .metric span { display: block; margin-top: 4px; color: #aebdb1; font-size: 12px; }
+      .panel { margin-top: 12px; overflow: hidden; }
+      .panel-title { padding: 15px 16px; border-bottom: 1px solid #294336; font-weight: 800; }
+      .rows { margin: 0; padding: 0; list-style: none; }
+      .row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 14px 16px; border-bottom: 1px solid #21392b; }
+      .row:last-child { border-bottom: 0; }
+      .row strong { display: block; font-size: 14px; }
+      .row small { display: block; margin-top: 4px; color: #aebdb1; }
+      .row time { flex: 0 0 auto; color: #aebdb1; font-size: 12px; }
+      .table-wrap { overflow-x: auto; }
+      table { width: 100%; border-collapse: collapse; min-width: 500px; font-size: 13px; }
+      th, td { padding: 13px 16px; border-bottom: 1px solid #21392b; text-align: left; }
+      th { color: #aebdb1; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+      td { color: #e2eee5; }
+      .empty { padding: 22px; }
+      .empty .retry { margin-top: 17px; }
+      .loading { min-height: 220px; display: grid; place-items: center; color: #aebdb1; }
+      .farm-list { display: grid; gap: 9px; margin-top: 18px; }
+      .farm-choice { width: 100%; text-align: left; }
+      @media (max-width: 680px) {
+        main { width: min(100% - 24px, 980px); padding-top: 16px; }
+        .top { align-items: flex-start; }
+        .connection { padding: 8px 10px; }
+        .hero { padding: 18px; border-radius: 22px; }
+        .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .metric { padding: 14px; }
+        .row { flex-direction: column; gap: 7px; }
+      }
+      @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
+    </style>
+  </head>
+  <body>
+    <main id="offline-app" aria-live="polite">
+      <div class="loading">Cargando los datos guardados…</div>
+    </main>
+    <script>
+      (() => {
+        const DATABASE_NAME = 'gandeo-offline-outbox';
+        const DATABASE_VERSION = 2;
+        const SNAPSHOT_STORE = 'farmSnapshots';
+        const MUTATIONS_STORE = 'mutations';
+        const locale = location.pathname.split('/').filter(Boolean)[0] === 'gl' ? 'gl' : 'es';
+        const copy = locale === 'gl' ? {
+          brand: 'Gandeo', connection: 'Sen conexión', title: 'Datos da explotación dispoñibles no dispositivo',
+          description: 'Esta é a vista offline de Gandeo. Podes consultar a última copia preparada e os cambios pendentes. Gandiño e a análise de documentos precisan conexión.',
+          snapshotMissing: 'Aínda non hai unha copia offline preparada para esta explotación.',
+          prepare: 'Conéctate e abre Gandeo para preparar os datos offline.', captured: 'Última copia', pending: 'Cambios pendentes',
+          overview: 'Resumo', animals: 'Animais', cuaderno: 'Caderno', pastures: 'Parcelas', economy: 'Economía', tools: 'Ferramentas',
+          readonly: 'Modo só lectura', animalsCount: 'Animais', lots: 'Lotes', alerts: 'Alertas abertas', records: 'Rexistros',
+          identification: 'Identificación', sex: 'Sexo', status: 'Estado', noData: 'Non hai datos nesta copia local.',
+          transactions: 'Movementos recentes', documents: 'Documentos', treatments: 'Tratamentos', refresh: 'Volver intentar',
+          income: 'Ingresos do mes', expenses: 'Gastos do mes', balance: 'Balance do mes', pastureActivities: 'Actividades de campo',
+          selectFarm: 'Escolle a explotación para ver a súa copia local', noStorage: 'O almacenamento local non está dispoñible neste navegador.',
+          storage: 'Copia local', storageQuota: 'Espazo do navegador', storageUnavailable: 'Estimación non dispoñible',
+          storagePolicy: 'Gárdanse datos estruturados e metadatos; os orixinais non se descargan automaticamente.',
+        } : {
+          brand: 'Gandeo', connection: 'Sin conexión', title: 'Datos de la explotación disponibles en el dispositivo',
+          description: 'Esta es la vista offline de Gandeo. Puedes consultar la última copia preparada y los cambios pendientes. Gandiño y el análisis de documentos necesitan conexión.',
+          snapshotMissing: 'Todavía no hay una copia offline preparada para esta explotación.',
+          prepare: 'Conéctate y abre Gandeo para preparar los datos offline.', captured: 'Última copia', pending: 'Cambios pendientes',
+          overview: 'Resumen', animals: 'Animales', cuaderno: 'Cuaderno', pastures: 'Parcelas', economy: 'Economía', tools: 'Herramientas',
+          readonly: 'Modo solo lectura', animalsCount: 'Animales', lots: 'Lotes', alerts: 'Alertas abiertas', records: 'Registros',
+          identification: 'Identificación', sex: 'Sexo', status: 'Estado', noData: 'No hay datos en esta copia local.',
+          transactions: 'Movimientos recientes', documents: 'Documentos', treatments: 'Tratamientos', refresh: 'Volver a intentar',
+          income: 'Ingresos del mes', expenses: 'Gastos del mes', balance: 'Balance del mes', pastureActivities: 'Actividades de campo',
+          selectFarm: 'Elige la explotación para ver su copia local', noStorage: 'El almacenamiento local no está disponible en este navegador.',
+          storage: 'Copia local', storageQuota: 'Espacio del navegador', storageUnavailable: 'Estimación no disponible',
+          storagePolicy: 'Se guardan datos estructurados y metadatos; los originales no se descargan automáticamente.',
+        };
+        const main = document.getElementById('offline-app');
+        const sectionPaths = {
+          overview: '/' + locale + '/dashboard',
+          animals: '/' + locale + '/dashboard/animals',
+          cuaderno: '/' + locale + '/dashboard/cuaderno',
+          pastures: '/' + locale + '/dashboard/pastures',
+          economy: '/' + locale + '/dashboard/economy',
+          tools: '/' + locale + '/dashboard/tools',
+        };
+
+        function escapeHtml(value) {
+          return String(value == null ? '' : value).replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
+        }
+
+        function valueOf(record, key) {
+          if (!record || typeof record !== 'object') return '';
+          return record[key] == null ? '' : String(record[key]);
+        }
+
+        function listOf(value, key) {
+          const source = key && value && typeof value === 'object' && !Array.isArray(value) ? value[key] : value;
+          return Array.isArray(source) ? source.filter((item) => item && typeof item === 'object' && !Array.isArray(item)) : [];
+        }
+
+        function dateOf(value) {
+          if (!value) return '—';
+          const date = new Date(value);
+          return Number.isNaN(date.getTime()) ? escapeHtml(value) : new Intl.DateTimeFormat(locale).format(date);
+        }
+
+        function jsonByteSize(value) {
+          try {
+            const json = JSON.stringify(value);
+            return typeof TextEncoder === 'function' ? new TextEncoder().encode(json).length : json.length;
+          } catch { return 0; }
+        }
+
+        function formatBytes(value) {
+          const bytes = Math.max(0, Number.isFinite(value) ? value : 0);
+          const units = ['B', 'KB', 'MB', 'GB'];
+          let index = 0;
+          let amount = bytes;
+          while (amount >= 1024 && index < units.length - 1) { amount /= 1024; index += 1; }
+          return amount.toLocaleString(locale, { maximumFractionDigits: index === 0 ? 0 : 1 }) + ' ' + units[index];
+        }
+
+        async function storageInfo(snapshot) {
+          let estimate = null;
+          try {
+            if (navigator.storage && typeof navigator.storage.estimate === 'function') estimate = await navigator.storage.estimate();
+          } catch { /* quota estimates are optional */ }
+          const quota = Number.isFinite(estimate && estimate.quota) ? formatBytes(estimate.quota) : copy.storageQuota + ': ' + copy.storageUnavailable;
+          const used = Number.isFinite(estimate && estimate.usage) ? formatBytes(estimate.usage) : copy.storageUnavailable;
+          return { size: formatBytes(jsonByteSize(snapshot)), quota: quota, used: used };
+        }
+
+        function openDatabase() {
+          return new Promise((resolve, reject) => {
+            if (!('indexedDB' in window)) { reject(new Error('indexeddb_unavailable')); return; }
+            const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
+            request.onupgradeneeded = () => {
+              const database = request.result;
+              if (!database.objectStoreNames.contains(MUTATIONS_STORE)) database.createObjectStore(MUTATIONS_STORE, { keyPath: 'clientMutationId' });
+              if (!database.objectStoreNames.contains(SNAPSHOT_STORE)) database.createObjectStore(SNAPSHOT_STORE, { keyPath: 'farmId' });
+            };
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error || new Error('indexeddb_open_failed'));
+          });
+        }
+
+        function readLocalData() {
+          return openDatabase().then((database) => new Promise((resolve, reject) => {
+            const transaction = database.transaction([SNAPSHOT_STORE, MUTATIONS_STORE], 'readonly');
+            const snapshots = transaction.objectStore(SNAPSHOT_STORE).getAll();
+            const mutations = transaction.objectStore(MUTATIONS_STORE).getAll();
+            let snapshotRows = [];
+            let mutationRows = [];
+            snapshots.onsuccess = () => { snapshotRows = snapshots.result || []; };
+            mutations.onsuccess = () => { mutationRows = mutations.result || []; };
+            transaction.oncomplete = () => { database.close(); resolve({ snapshots: snapshotRows, mutations: mutationRows }); };
+            transaction.onerror = () => { database.close(); reject(transaction.error || new Error('indexeddb_read_failed')); };
+          }));
+        }
+
+        function activeFarmId() {
+          const queryFarm = new URLSearchParams(location.search).get('farm');
+          if (queryFarm) return queryFarm;
+          try { return localStorage.getItem('gandeo-active-farm-id') || ''; } catch { return ''; }
+        }
+
+        function rememberFarm(farmId) {
+          try { localStorage.setItem('gandeo-active-farm-id', farmId); } catch { /* localStorage is optional */ }
+        }
+
+        function snapshotIsUsable(snapshot) {
+          return snapshot && snapshot.schemaVersion === 1 && typeof snapshot.farmId === 'string' && Array.isArray(snapshot.animals) && Array.isArray(snapshot.lots);
+        }
+
+        function sectionFromPath() {
+          const path = location.pathname;
+          if (path.includes('/animals')) return 'animals';
+          if (path.includes('/cuaderno')) return 'cuaderno';
+          if (path.includes('/pastures')) return 'pastures';
+          if (path.includes('/economy')) return 'economy';
+          if (path.includes('/tools')) return 'tools';
+          return 'overview';
+        }
+
+        function metric(label, value) {
+          return '<div class="metric"><strong>' + escapeHtml(value) + '</strong><span>' + escapeHtml(label) + '</span></div>';
+        }
+
+        function rows(items, titleKey, dateKey, detailKey) {
+          if (!items.length) return '<div class="empty">' + escapeHtml(copy.noData) + '</div>';
+          return '<ul class="rows">' + items.slice(0, 100).map((item) => '<li class="row"><div><strong>' + escapeHtml(valueOf(item, titleKey) || '—') + '</strong>' + (detailKey ? '<small>' + escapeHtml(valueOf(item, detailKey)) + '</small>' : '') + '</div><time>' + dateOf(valueOf(item, dateKey)) + '</time></li>').join('') + '</ul>';
+        }
+
+        function panel(title, content) {
+          return '<section class="panel"><div class="panel-title">' + escapeHtml(title) + '</div>' + content + '</section>';
+        }
+
+        function bodyFor(snapshot, section, pendingCount) {
+          const health = listOf(snapshot.health, 'treatments');
+          const pastures = listOf(snapshot.pastures, 'pastures');
+          const activities = listOf(snapshot.pastures, 'fieldActivities');
+          const transactions = listOf(snapshot.economy, 'transactions');
+          const summary = snapshot.economy && typeof snapshot.economy.transactionSummary === 'object' ? snapshot.economy.transactionSummary : null;
+          if (section === 'overview') {
+            return '<div class="metrics">' + metric(copy.animalsCount, snapshot.animals.length) + metric(copy.lots, snapshot.lots.length) + metric(copy.alerts, Array.isArray(snapshot.alerts) ? snapshot.alerts.length : 0) + metric(copy.pending, pendingCount) + '</div>' + panel(copy.alerts, rows(Array.isArray(snapshot.alerts) ? snapshot.alerts : [], 'title', 'dueDate', 'description'));
+          }
+          if (section === 'animals') {
+            return '<div class="metrics">' + metric(copy.animalsCount, snapshot.animals.length) + metric(copy.records, listOf(snapshot.reproduction, 'pregnancyChecks').length) + '</div><section class="panel table-wrap"><table><thead><tr><th>' + escapeHtml(copy.identification) + '</th><th>' + escapeHtml(copy.sex) + '</th><th>' + escapeHtml(copy.status) + '</th></tr></thead><tbody>' + snapshot.animals.slice(0, 200).map((animal) => '<tr><td>' + escapeHtml(valueOf(animal, 'earTag') || valueOf(animal, 'ear_tag') || valueOf(animal, 'name') || '—') + '</td><td>' + escapeHtml(valueOf(animal, 'sex') || '—') + '</td><td>' + escapeHtml(valueOf(animal, 'status') || '—') + '</td></tr>').join('') + '</tbody></table></section>';
+          }
+          if (section === 'cuaderno') return panel(copy.cuaderno, rows(Array.isArray(snapshot.cuaderno) ? snapshot.cuaderno : [], 'title', 'occurredAt', 'description'));
+          if (section === 'pastures') return '<div class="metrics">' + metric(copy.pastures || 'Parcelas', pastures.length) + metric(copy.pastureActivities, activities.length) + '</div>' + panel(copy.pastures || 'Parcelas', rows(pastures, 'name', 'updatedAt', 'pastureStatus'));
+          if (section === 'economy') return '<div class="metrics">' + metric(copy.income, summary ? valueOf(summary, 'incomeMonth') : '—') + metric(copy.expenses, summary ? valueOf(summary, 'expensesMonth') : '—') + metric(copy.balance, summary ? valueOf(summary, 'balanceMonth') : '—') + '</div>' + panel(copy.transactions, rows(transactions, 'description', 'date', 'totalAmount'));
+          return panel(copy.documents, rows(Array.isArray(snapshot.documents) ? snapshot.documents : [], 'title', 'documentDate', 'documentType')) + panel(copy.treatments, rows(health, 'description', 'treatmentDate', 'status'));
+        }
+
+        function goTo(section, farmId) {
+          history.pushState({}, '', sectionPaths[section] + '?farm=' + encodeURIComponent(farmId));
+          render();
+        }
+
+        function renderFarmPicker(snapshots) {
+          main.innerHTML = '<div class="top"><div class="brand"><div class="mark" aria-hidden="true">G</div><span>' + copy.brand + '</span></div><span class="connection">' + copy.connection + '</span></div><section class="hero"><h1>' + escapeHtml(copy.selectFarm) + '</h1><p>' + escapeHtml(copy.description) + '</p><div class="farm-list">' + snapshots.map((snapshot) => '<button class="farm-choice" type="button" data-farm="' + escapeHtml(snapshot.farmId) + '">' + escapeHtml(valueOf(snapshot.farm, 'name') || snapshot.farmId) + '</button>').join('') + '</div></section>';
+          main.querySelectorAll('[data-farm]').forEach((button) => button.addEventListener('click', () => { rememberFarm(button.dataset.farm); goTo('overview', button.dataset.farm); }));
+        }
+
+        async function render() {
+          main.innerHTML = '<div class="loading">' + escapeHtml(locale === 'gl' ? 'Cargando os datos gardados…' : 'Cargando los datos guardados…') + '</div>';
+          let localData;
+          try { localData = await readLocalData(); } catch { main.innerHTML = '<section class="hero"><h1>' + escapeHtml(copy.title) + '</h1><p>' + escapeHtml(copy.noStorage) + '</p><button class="retry" type="button" onclick="location.reload()">' + escapeHtml(copy.refresh) + '</button></section>'; return; }
+          const snapshots = localData.snapshots.filter(snapshotIsUsable);
+          const requestedFarmId = activeFarmId();
+          let snapshot = snapshots.find((candidate) => candidate.farmId === requestedFarmId) || null;
+          if (!snapshot && !requestedFarmId && snapshots.length === 1) snapshot = snapshots[0];
+          if (!snapshot && snapshots.length > 1 && !requestedFarmId) { renderFarmPicker(snapshots); return; }
+          if (!snapshot) {
+            main.innerHTML = '<div class="top"><div class="brand"><div class="mark" aria-hidden="true">G</div><span>' + copy.brand + '</span></div><span class="connection">' + copy.connection + '</span></div><section class="hero"><h1>' + escapeHtml(copy.title) + '</h1><p>' + escapeHtml(copy.snapshotMissing) + '</p><div class="hint">' + escapeHtml(copy.prepare) + '</div><button class="retry" type="button" onclick="location.reload()">' + escapeHtml(copy.refresh) + '</button></section>'; return;
+          }
+          rememberFarm(snapshot.farmId);
+          const section = sectionFromPath();
+          const pendingCount = localData.mutations.filter((mutation) => mutation && mutation.farmId === snapshot.farmId).length;
+          const farmName = valueOf(snapshot.farm, 'name') || (locale === 'gl' ? 'A túa explotación' : 'Tu explotación');
+          const captured = snapshot.capturedAt ? new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(snapshot.capturedAt)) : '—';
+          const storage = await storageInfo(snapshot);
+          main.innerHTML = '<div class="top"><div class="brand"><div class="mark" aria-hidden="true">G</div><div><div>' + escapeHtml(copy.brand) + '</div><small>' + escapeHtml(farmName) + '</small></div></div><span class="connection">' + escapeHtml(copy.connection) + '</span></div><section class="hero"><h1>' + escapeHtml(copy[section]) + '</h1><p>' + escapeHtml(copy.readonly) + ' · ' + escapeHtml(copy.captured) + ': ' + escapeHtml(captured) + '</p><div class="hint">' + escapeHtml(copy.description) + '</div><div class="storage"><div class="storage-item"><strong>' + escapeHtml(copy.storage) + '</strong><span>' + escapeHtml(storage.size) + '</span></div><div class="storage-item"><strong>' + escapeHtml(copy.storageQuota) + '</strong><span>' + escapeHtml(storage.used) + ' / ' + escapeHtml(storage.quota) + '</span></div></div><p>' + escapeHtml(copy.storagePolicy) + '</p></section><nav class="nav" aria-label="' + escapeHtml(locale === 'gl' ? 'Seccións offline' : 'Secciones offline') + '">' + ['overview', 'animals', 'cuaderno', 'pastures', 'economy', 'tools'].map((item) => '<button type="button" data-section="' + item + '" aria-current="' + (item === section ? 'page' : 'false') + '">' + escapeHtml(copy[item]) + '</button>').join('') + '</nav><div class="content">' + bodyFor(snapshot, section, pendingCount) + '</div>';
+          main.querySelectorAll('[data-section]').forEach((button) => button.addEventListener('click', () => goTo(button.dataset.section, snapshot.farmId)));
+        }
+
+        window.addEventListener('popstate', render);
+        render();
+      })();
+    </script>
+  </body>
+</html>
