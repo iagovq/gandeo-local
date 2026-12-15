@@ -23,14 +23,14 @@
 
 Elige el instalador de tu equipo. **La aplicación incluye la base de datos.** Puedes instalarla sin Docker, Node.js ni terminal.
 
-| Equipo | [Versión de prueba 0.4.7](https://github.com/iagovq/gandeo-local/releases/tag/v0.4.7) | Instalación |
+| Equipo | [Versión de prueba 0.4.8](https://github.com/iagovq/gandeo-local/releases/tag/v0.4.8) | Instalación |
 | --- | --- | --- |
-| Windows 64 bits - Intel o AMD | [Descargar EXE](https://github.com/iagovq/gandeo-local/releases/download/v0.4.7/Gandeo-0.4.7-win-x64.exe) | Abre el archivo y sigue el asistente. |
-| Mac - Chip de Apple | [Descargar DMG](https://github.com/iagovq/gandeo-local/releases/download/v0.4.7/Gandeo-0.4.7-mac-arm64.dmg) | Arrastra Gandeo a Aplicaciones. |
-| Mac - Intel | [Descargar DMG](https://github.com/iagovq/gandeo-local/releases/download/v0.4.7/Gandeo-0.4.7-mac-x64.dmg) | Arrastra Gandeo a Aplicaciones. |
-| Linux 64 bits - Intel o AMD | [Descargar AppImage](https://github.com/iagovq/gandeo-local/releases/download/v0.4.7/Gandeo-0.4.7-linux-x86_64.AppImage) | Dale permiso de ejecución y ábrelo. |
+| Windows 64 bits - Intel o AMD | [Descargar EXE](https://github.com/iagovq/gandeo-local/releases/download/v0.4.8/Gandeo-0.4.8-win-x64.exe) | Abre el archivo y sigue el asistente. |
+| Mac - Chip de Apple | [Descargar DMG](https://github.com/iagovq/gandeo-local/releases/download/v0.4.8/Gandeo-0.4.8-mac-arm64.dmg) | Arrastra Gandeo a Aplicaciones. |
+| Mac - Intel | [Descargar DMG](https://github.com/iagovq/gandeo-local/releases/download/v0.4.8/Gandeo-0.4.8-mac-x64.dmg) | Arrastra Gandeo a Aplicaciones. |
+| Linux 64 bits - Intel o AMD | [Descargar AppImage](https://github.com/iagovq/gandeo-local/releases/download/v0.4.8/Gandeo-0.4.8-linux-x86_64.AppImage) | Dale permiso de ejecución y ábrelo. |
 
-[Ver todas las versiones](https://github.com/iagovq/gandeo-local/releases) - [Comprobar las descargas con SHA-256](https://github.com/iagovq/gandeo-local/releases/download/v0.4.7/SHA256SUMS.txt)
+[Ver todas las versiones](https://github.com/iagovq/gandeo-local/releases) - [Comprobar las descargas con SHA-256](https://github.com/iagovq/gandeo-local/releases/download/v0.4.8/SHA256SUMS.txt)
 
 > [!IMPORTANT]
 > Los instaladores de prueba todavía no tienen certificación comercial de Apple ni firma comercial de Windows. Si el sistema bloquea la instalación, mantén activadas sus protecciones y [comunícanos el aviso](https://github.com/iagovq/gandeo-local/issues/new) indicando tu sistema y versión.
