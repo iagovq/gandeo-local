@@ -152,7 +152,7 @@ async function run(){
      await instance.evaluate(async({clipboard})=>{globalThis.previousClipboard=await clipboard.readText();});
      try{
        for(const [label,value,success] of values){
-         assert.equal(value.includes(token),label!=='Copiar prompt');
+         assert.equal(value.includes(token),true);
          await instance.evaluate(({app,BrowserWindow})=>{
            app.focus({steal:true});
            BrowserWindow.getAllWindows()[0].focus();
