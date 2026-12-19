@@ -33,6 +33,7 @@ export async function resolveCommercialAccessByEmail(email: string, userId?: str
   return { allowed, reason: allowed ? 'internal' : 'none', planKey: allowed ? 'internal_unrestricted' : null,
     subscriptionStatus: null, currentPeriodEnd: null };
 }
+
 export const resolveCurrentUserCommercialAccess = cache(async () => {
   const user = await getCurrentUser();
   return resolveCommercialAccessByEmail(user.email ?? '',user.id);

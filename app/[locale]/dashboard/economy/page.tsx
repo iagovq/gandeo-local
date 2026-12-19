@@ -99,16 +99,17 @@ export default async function EconomyPage({
     redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(localizePath(locale, '/dashboard/economy'))}`);
   }
 
-  if (!(await resolveCurrentUserCommercialAccess()).allowed) {
-    await supabase.auth.signOut();
-    redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(localizePath(locale, '/dashboard/economy'))}&error=subscriptionRequired`);
-  }
-
-  const [, farms, entitlements] = await Promise.all([
+  const [commercialAccess, , farms, entitlements] = await Promise.all([
+    resolveCurrentUserCommercialAccess(),
     ensureCurrentUserProfile(),
     getCurrentUserFarms(),
     getCurrentUserEntitlements(),
   ]);
+
+  if (!commercialAccess.allowed) {
+    await supabase.auth.signOut();
+    redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(localizePath(locale, '/dashboard/economy'))}&error=subscriptionRequired`);
+  }
   const currentFarm = selectCurrentUserFarm(farms, query.farm);
 
   if (query.farm && farms.length > 0 && !currentFarm) {

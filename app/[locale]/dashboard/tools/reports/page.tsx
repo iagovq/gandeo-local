@@ -4,6 +4,7 @@ import { notFound, redirect } from 'next/navigation';
 import { DashboardPageContainer } from '@/components/navigation/DashboardPageContainer';
 import { DashboardShell } from '@/components/navigation/DashboardShell';
 import { OperationalReportsBuilder } from '@/components/dashboard/OperationalReportsBuilder';
+import { getCurrentUser } from '@/lib/auth/current-user';
 import { resolveCurrentUserCommercialAccess } from '@/lib/billing/commercial-access';
 import { getCurrentUserEntitlements } from '@/lib/billing/entitlements';
 import { ensureCurrentUserProfile, getCurrentUserFarms, selectCurrentUserFarm } from '@/lib/domain/farms/farm.service';
@@ -27,21 +28,24 @@ export default async function OperationalReportsPage({ params, searchParams }: O
   const query = await searchParams;
   const route = localizePath(locale, '/dashboard/tools/reports');
   const toolsHref = `${localizePath(locale, '/dashboard/tools')}?farm=${encodeURIComponent(query.farm ?? '')}`;
-  const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
-  const claims = data?.claims;
+  const [supabase, user] = await Promise.all([
+    createClient(),
+    getCurrentUser(),
+  ]);
 
-  if (!claims) redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(route)}`);
-  if (!(await resolveCurrentUserCommercialAccess()).allowed) {
-    await supabase.auth.signOut();
-    redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(route)}&error=subscriptionRequired`);
-  }
+  if (!user) redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(route)}`);
 
-  const [, entitlements, farms] = await Promise.all([
+  const [commercialAccess, , entitlements, farms] = await Promise.all([
+    resolveCurrentUserCommercialAccess(),
     ensureCurrentUserProfile(),
     getCurrentUserEntitlements(),
     getCurrentUserFarms(),
   ]);
+
+  if (!commercialAccess.allowed) {
+    await supabase.auth.signOut();
+    redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(route)}&error=subscriptionRequired`);
+  }
   const currentFarm = selectCurrentUserFarm(farms, query.farm);
   if (query.farm && farms.length > 0 && !currentFarm) redirect(localizePath(locale, '/dashboard/tools'));
   if (!currentFarm) redirect(localizePath(locale, '/dashboard'));
@@ -52,7 +56,7 @@ export default async function OperationalReportsPage({ params, searchParams }: O
   ]) : [[], [], null];
 
   return (
-    <DashboardShell locale={locale} farmId={currentFarm.id} userEmail={claims.email ?? 'gandeo'} farms={farms} backHref={toolsHref} backLabel={labels.back}>
+    <DashboardShell locale={locale} farmId={currentFarm.id} userEmail={user.email ?? 'gandeo'} farms={farms} backHref={toolsHref} backLabel={labels.back}>
       <DashboardPageContainer className="py-6 md:py-8">
         <section className="mb-6 overflow-hidden rounded-[1.75rem] border border-border bg-card p-5 shadow-sm md:rounded-[2rem] md:p-8">
           <p className="text-sm font-semibold text-primary">{labels.eyebrow}</p>

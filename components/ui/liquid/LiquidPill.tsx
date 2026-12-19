@@ -1,9 +1,6 @@
-'use client';
+import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 
-import { motion, type HTMLMotionProps, useReducedMotion } from 'framer-motion';
-import type { ReactNode } from 'react';
-
-type LiquidPillProps = Omit<HTMLMotionProps<'div'>, 'children'> & {
+type LiquidPillProps = Omit<ComponentPropsWithoutRef<'div'>, 'children'> & {
   children: ReactNode;
   active?: boolean;
   layoutId?: string;
@@ -26,20 +23,15 @@ export function LiquidPill({
   tone = 'default',
   ...props
 }: LiquidPillProps) {
-  const reduceMotion = useReducedMotion();
-
   return (
-    <motion.div
+    <div
       {...props}
-      layoutId={layoutId}
       className={`liquid-pill ${toneClasses[tone]} ${className}`.trim()}
       data-liquid-pill
       data-liquid-active={active ? 'true' : 'false'}
-      initial={false}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={{ duration: reduceMotion ? 0 : 0.22, ease: 'easeOut' }}
+      data-layout-id={layoutId}
     >
       {children}
-    </motion.div>
+    </div>
   );
 }

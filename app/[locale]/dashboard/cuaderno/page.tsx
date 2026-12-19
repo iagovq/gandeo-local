@@ -4,6 +4,7 @@ import { CuadernoTaskList } from '@/components/dashboard/CuadernoTaskList';
 import { CuadernoWorkspace } from '@/components/dashboard/CuadernoWorkspace';
 import { DashboardPageContainer } from '@/components/navigation/DashboardPageContainer';
 import { DashboardShell } from '@/components/navigation/DashboardShell';
+import { getCurrentUser } from '@/lib/auth/current-user';
 import { resolveCurrentUserCommercialAccess } from '@/lib/billing/commercial-access';
 import { getCurrentUserEntitlements } from '@/lib/billing/entitlements';
 import { getCuadernoEntriesForFarm } from '@/lib/domain/cuaderno/cuaderno.service';
@@ -36,21 +37,24 @@ export default async function CuadernoPage({ params, searchParams }: CuadernoPag
   const labels = dashboard.cuaderno;
   const query = await searchParams;
   const path = localizePath(locale, '/dashboard/cuaderno');
-  const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
-  const claims = data?.claims;
+  const [supabase, user] = await Promise.all([
+    createClient(),
+    getCurrentUser(),
+  ]);
 
-  if (!claims) redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(path)}`);
-  if (!(await resolveCurrentUserCommercialAccess()).allowed) {
-    await supabase.auth.signOut();
-    redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(path)}&error=subscriptionRequired`);
-  }
+  if (!user) redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(path)}`);
 
-  const [, entitlements, farms] = await Promise.all([
+  const [commercialAccess, , entitlements, farms] = await Promise.all([
+    resolveCurrentUserCommercialAccess(),
     ensureCurrentUserProfile(),
     getCurrentUserEntitlements(),
     getCurrentUserFarms(),
   ]);
+
+  if (!commercialAccess.allowed) {
+    await supabase.auth.signOut();
+    redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(path)}&error=subscriptionRequired`);
+  }
   const currentFarm = selectCurrentUserFarm(farms, query.farm);
 
   if (query.farm && farms.length > 0 && !currentFarm) redirect(localizePath(locale, '/dashboard/cuaderno'));
@@ -71,7 +75,7 @@ export default async function CuadernoPage({ params, searchParams }: CuadernoPag
   ]);
 
   return (
-    <DashboardShell locale={locale} farmId={currentFarm.id} userEmail={claims.email ?? 'gandeo'} farms={farms} backHref={returnHref} backLabel={labels.back}>
+    <DashboardShell locale={locale} farmId={currentFarm.id} userEmail={user.email ?? 'gandeo'} farms={farms} backHref={returnHref} backLabel={labels.back}>
       <DashboardPageContainer className="py-6 md:py-8">
         <section className="mb-6 overflow-hidden rounded-[1.75rem] border border-border bg-card p-5 shadow-sm md:rounded-[2rem] md:p-8">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">

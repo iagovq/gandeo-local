@@ -8,11 +8,7 @@ const bundle=app.isPackaged?join(process.resourcesPath,'bundle'):join(__dirname,
 const root=join(app.getPath('userData'),'Datos');
 const assistant=require('./assistant.cjs').assistantProfiles(join(root,'..','Gandino'),require('electron').safeStorage,connect);
 const welcome=pathToFileURL(join(__dirname,'welcome.html')).href;
-app.commandLine.appendSwitch('js-flags','--optimize-for-size --max-semi-space-size=4');
-app.commandLine.appendSwitch('disk-cache-size','16777216');
-app.commandLine.appendSwitch('disable-features','BackForwardCache');
-// Preserve WebGL for maps on machines with integrated graphics.
-app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
+app.commandLine.appendSwitch('disk-cache-size','134217728');
 const prefs={sandbox:true,contextIsolation:true,nodeIntegration:false};
 let win,services,loading=false,quitting=false,pendingQuit=false;
 function finished(){

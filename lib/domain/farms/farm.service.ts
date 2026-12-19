@@ -314,7 +314,9 @@ export const ensureCurrentUserProfile = cache(async () => {
   }
 
   if (existingProfile) {
-    await acceptCurrentUserFarmInvitations(supabase).catch(() => 0);
+    if (process.env.GANDEO_LOCAL !== '1') {
+      await acceptCurrentUserFarmInvitations(supabase).catch(() => 0);
+    }
     return mapProfile(existingProfile as ProfileRow);
   }
 
@@ -388,7 +390,9 @@ export const getCurrentUserFarms = cache(async () => {
 
   const [{ data, error }, supportResult] = await Promise.all([
     supabase.from('farm_members').select('role, farms(id,name,rega,province,province_code,municipality,municipality_code,island_code,farm_type,created_by,created_at,updated_at)').eq('user_id', user.id),
-    supabase.rpc('list_active_support_farms'),
+    process.env.GANDEO_LOCAL === '1'
+      ? Promise.resolve({ data: [] as FarmRow[], error: null })
+      : supabase.rpc('list_active_support_farms'),
   ]);
 
   if (error) {

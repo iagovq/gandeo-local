@@ -3,6 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import { ProductionCostsPanel } from '@/components/dashboard/ProductionCostsPanel';
 import { DashboardShell } from '@/components/navigation/DashboardShell';
 import { DashboardPageContainer } from '@/components/navigation/DashboardPageContainer';
+import { getCurrentUser } from '@/lib/auth/current-user';
 import { resolveCurrentUserCommercialAccess } from '@/lib/billing/commercial-access';
 import { getFarmCapabilities } from '@/lib/domain/farms/farm-permissions';
 import {
@@ -40,19 +41,25 @@ export default async function ProductionCostsPage({ params, searchParams }: Prod
   const messages = getMessages(locale);
   const query = await searchParams;
   const year = normalizeProductionCostYear(query.year ?? new Date().getFullYear());
-  const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
-  const claims = data?.claims;
+  const [supabase, user] = await Promise.all([
+    createClient(),
+    getCurrentUser(),
+  ]);
 
-  if (!claims) {
+  if (!user) {
     redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(localizePath(locale, '/dashboard/economy/production-costs'))}`);
   }
-  if (!(await resolveCurrentUserCommercialAccess()).allowed) {
+
+  const [commercialAccess, , farms] = await Promise.all([
+    resolveCurrentUserCommercialAccess(),
+    ensureCurrentUserProfile(),
+    getCurrentUserFarms(),
+  ]);
+
+  if (!commercialAccess.allowed) {
     await supabase.auth.signOut();
     redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(localizePath(locale, '/dashboard/economy/production-costs'))}&error=subscriptionRequired`);
   }
-
-  const [, farms] = await Promise.all([ensureCurrentUserProfile(), getCurrentUserFarms()]);
   const currentFarm = selectCurrentUserFarm(farms, query.farm);
   if (query.farm && farms.length > 0 && !currentFarm) redirect(localizePath(locale, '/dashboard/economy/production-costs'));
   if (!currentFarm) redirect(localizePath(locale, '/dashboard'));
@@ -68,7 +75,7 @@ export default async function ProductionCostsPage({ params, searchParams }: Prod
     <DashboardShell
       locale={locale}
       farmId={currentFarm.id}
-      userEmail={claims.email ?? 'gandeo'}
+      userEmail={user.email ?? 'gandeo'}
       farms={farms}
       backHref={`${localizePath(locale, '/dashboard/economy')}?farm=${encodeURIComponent(currentFarm.id)}`}
       backLabel={labels.backToEconomy}

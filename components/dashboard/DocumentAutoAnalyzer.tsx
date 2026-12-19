@@ -8,7 +8,6 @@ import {
   analyzeDocumentForReview,
   saveDocumentForLater,
 } from "@/app/dashboard/actions";
-import confetti from "canvas-confetti";
 import { ModalPortal } from "@/components/ui/ModalPortal";
 import { LiquidPill, LiquidProgress, LiquidSurface } from "@/components/ui/liquid";
 import type { Messages } from "@/lib/i18n/request";
@@ -53,13 +52,15 @@ export function DocumentAutoAnalyzer({
           setErrorCode(result.error);
         } else {
           setCompleted(true);
-          confetti({
-            particleCount: 120,
-            spread: 80,
-            origin: { y: 0.55 },
-            colors: ["#10b981", "#3b82f6", "#f59e0b", "#6366f1"],
-            disableForReducedMotion: true,
-            zIndex: 200,
+          void import("canvas-confetti").then(({ default: confetti }) => {
+            confetti({
+              particleCount: 120,
+              spread: 80,
+              origin: { y: 0.55 },
+              colors: ["#10b981", "#3b82f6", "#f59e0b", "#6366f1"],
+              disableForReducedMotion: true,
+              zIndex: 200,
+            });
           });
         }
       } catch {

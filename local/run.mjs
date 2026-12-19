@@ -44,10 +44,11 @@ server.on('exit',code=>process.exit(code ?? 0));
 const url = origin+'/es/dashboard';
 console.log('Gandeo Local - '+url+'\nConsulta tu contraseña con npm run local:clave en otra terminal.');
 if(mode !== 'server') {
-  for(let i=0;i<60;i++) {
-    await delay(500);
+  const probeUrl = origin+'/robots.txt';
+  for(let i=0;i<200;i++) {
+    await delay(150);
     try {
-      if (!(await fetch(url)).ok) continue;
+      if (!(await fetch(probeUrl)).ok) continue;
     } catch { continue; }
     if (mode === 'desktop') {
       const executable = createRequire(import.meta.url)('../desktop/node_modules/electron');

@@ -326,13 +326,15 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
   }, [refreshCount]);
 
   const pathname = usePathname();
+  const hasInitializedAppRef = useRef(false);
+  const swRegisteredRef = useRef(false);
+  const isAppSurface = shouldExposeAppManifest({
+    host: typeof window !== 'undefined' ? window.location.host : undefined,
+    pathname: pathname ?? (typeof window !== 'undefined' ? window.location.pathname : ''),
+  });
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const isAppSurface = shouldExposeAppManifest({
-      host: window.location.host,
-      pathname: pathname ?? window.location.pathname,
-    });
 
     const handleOnline = () => {
       setIsOnline(true);
@@ -350,29 +352,36 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
       };
     }
 
-    const initialRefresh = window.setTimeout(() => {
-      void refreshCount().then((count) => {
-        if (navigator.onLine && count > 0) void flushQueue();
-      });
-    }, 0);
+    let initialRefresh: number | null = null;
+    if (!hasInitializedAppRef.current) {
+      hasInitializedAppRef.current = true;
+      initialRefresh = window.setTimeout(() => {
+        void refreshCount().then((count) => {
+          if (navigator.onLine && count > 0) void flushQueue();
+        });
+      }, 0);
+    }
 
     const handleServiceWorkerMessage = (event: MessageEvent) => {
       if (event.data?.type === 'gandeo:offline-sync') void flushQueue();
     };
 
     navigator.serviceWorker?.addEventListener('message', handleServiceWorkerMessage);
-    if (process.env.NEXT_PUBLIC_GANDEO_DESKTOP !== '1') void navigator.serviceWorker?.register('/sw.js', { scope: '/' })
-      .then((registration) => registration.update())
-      .catch(() => undefined);
+    if (!swRegisteredRef.current && process.env.NEXT_PUBLIC_GANDEO_DESKTOP !== '1' && process.env.NEXT_PUBLIC_GANDEO_LOCAL !== '1') {
+      swRegisteredRef.current = true;
+      void navigator.serviceWorker?.register('/sw.js', { scope: '/' })
+        .then((registration) => registration.update())
+        .catch(() => undefined);
+    }
 
     return () => {
-      window.clearTimeout(initialRefresh);
+      if (initialRefresh !== null) window.clearTimeout(initialRefresh);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       navigator.serviceWorker?.removeEventListener('message', handleServiceWorkerMessage);
       if (syncedTimer.current) window.clearTimeout(syncedTimer.current);
     };
-  }, [flushQueue, pathname, refreshCount]);
+  }, [flushQueue, isAppSurface, refreshCount]);
 
   const value = useMemo<OfflineSyncContextValue>(
     () => ({

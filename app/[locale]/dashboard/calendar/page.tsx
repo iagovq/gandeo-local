@@ -4,6 +4,7 @@ import { DashboardShell } from '@/components/navigation/DashboardShell';
 import { DashboardPageContainer } from '@/components/navigation/DashboardPageContainer';
 import { CalendarActions } from './CalendarActions';
 import { CalendarBoard } from './CalendarBoard';
+import { getCurrentUser } from '@/lib/auth/current-user';
 import { resolveCurrentUserCommercialAccess } from '@/lib/billing/commercial-access';
 import { getCalendarEventsForFarm } from '@/lib/domain/calendar/calendar.service';
 import {
@@ -45,23 +46,25 @@ export default async function CalendarPage({
   const dashboard = messages.dashboard;
   const labels = dashboard.calendar;
   const query = await searchParams;
-  const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
-  const claims = data?.claims;
+  const [supabase, user] = await Promise.all([
+    createClient(),
+    getCurrentUser(),
+  ]);
 
-  if (!claims) {
+  if (!user) {
     redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(localizePath(locale, '/dashboard/calendar'))}`);
   }
 
-  if (!(await resolveCurrentUserCommercialAccess()).allowed) {
-    await supabase.auth.signOut();
-    redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(localizePath(locale, '/dashboard/calendar'))}&error=subscriptionRequired`);
-  }
-
-  const [, farms] = await Promise.all([
+  const [commercialAccess, , farms] = await Promise.all([
+    resolveCurrentUserCommercialAccess(),
     ensureCurrentUserProfile(),
     getCurrentUserFarms(),
   ]);
+
+  if (!commercialAccess.allowed) {
+    await supabase.auth.signOut();
+    redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(localizePath(locale, '/dashboard/calendar'))}&error=subscriptionRequired`);
+  }
   const currentFarm = selectCurrentUserFarm(farms, query.farm);
   const canEditFarmData = currentFarm ? getFarmCapabilities(currentFarm.role).canEditFarmData : false;
 
@@ -78,7 +81,7 @@ export default async function CalendarPage({
   const monthDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
 
   return (
-    <DashboardShell locale={locale} farmId={currentFarm?.id} userEmail={claims.email ?? 'gandeo'} farms={farms} backHref={returnHref} backLabel={labels.back}>
+    <DashboardShell locale={locale} farmId={currentFarm?.id} userEmail={user.email ?? 'gandeo'} farms={farms} backHref={returnHref} backLabel={labels.back}>
 
       <DashboardPageContainer className="py-6 md:py-8">
         <div className="mb-5 flex flex-col gap-5 rounded-[1.75rem] border border-border bg-card p-5 shadow-sm md:p-7">

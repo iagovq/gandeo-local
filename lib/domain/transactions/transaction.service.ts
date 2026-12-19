@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import {
   getTransactionTypeFromDocumentType,
   normalizeTransactionInput,
@@ -163,8 +164,7 @@ async function getAuthenticatedUser(supabase: SupabaseClient) {
   return user;
 }
 
-export async function getTransactionsForFarm(farmId: string, customClient?: SupabaseClient) {
-  const supabase = customClient ?? await createClient();
+async function fetchTransactionsForFarm(farmId: string, supabase: SupabaseClient) {
   const { data, error } = await supabase
     .from('transactions')
     .select('id,farm_id,document_id,contact_id,created_by,type,status,date,description,category,base_amount,tax_amount,tax_percentage,total_amount,currency,notes,created_at,updated_at,contacts(name)')
@@ -176,6 +176,18 @@ export async function getTransactionsForFarm(farmId: string, customClient?: Supa
   }
 
   return ((data ?? []) as TransactionRow[]).map(mapTransaction);
+}
+
+const getTransactionsForFarmCached = cache(async (farmId: string) => {
+  const supabase = await createClient();
+  return fetchTransactionsForFarm(farmId, supabase);
+});
+
+export async function getTransactionsForFarm(farmId: string, customClient?: SupabaseClient) {
+  if (!customClient) {
+    return getTransactionsForFarmCached(farmId);
+  }
+  return fetchTransactionsForFarm(farmId, customClient);
 }
 
 export async function getTransactionsForAnimal(

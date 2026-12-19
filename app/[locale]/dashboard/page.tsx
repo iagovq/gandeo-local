@@ -116,8 +116,13 @@ export default async function DashboardPage({
   }
 
   let commercialAccess: Awaited<ReturnType<typeof resolveCurrentUserCommercialAccess>>;
+  let farms: Awaited<ReturnType<typeof getCurrentUserFarms>>;
   try {
-    commercialAccess = await resolveCurrentUserCommercialAccess();
+    [commercialAccess, , farms] = await Promise.all([
+      resolveCurrentUserCommercialAccess(),
+      ensureCurrentUserProfile(),
+      getCurrentUserFarms(),
+    ]);
   } catch (error) {
     if (isAuthSessionError(error)) {
       redirectToLogin(locale);
@@ -129,20 +134,6 @@ export default async function DashboardPage({
   if (!commercialAccess.allowed) {
     await supabase.auth.signOut();
     redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(localizePath(locale, '/dashboard'))}&error=subscriptionRequired`);
-  }
-
-  let farms: Awaited<ReturnType<typeof getCurrentUserFarms>>;
-  try {
-    [, farms] = await Promise.all([
-      ensureCurrentUserProfile(),
-      getCurrentUserFarms(),
-    ]);
-  } catch (error) {
-    if (isAuthSessionError(error)) {
-      redirectToLogin(locale);
-    }
-
-    throw error;
   }
   const requestedFarmId = String(query.farm ?? '').trim();
   const currentFarm = selectCurrentUserFarm(farms, requestedFarmId);

@@ -1,5 +1,6 @@
 import { notFound, redirect } from 'next/navigation';
 
+import { getCurrentUser } from '@/lib/auth/current-user';
 import { resolveCurrentUserCommercialAccess } from '@/lib/billing/commercial-access';
 import { assertCurrentUserFeature } from '@/lib/billing/entitlements';
 import {
@@ -30,23 +31,25 @@ export default async function AnimalProfitPage({
 
   const locale: Locale = localeParam;
   const query = await searchParams;
-  const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
-  const claims = data?.claims;
+  const [supabase, user] = await Promise.all([
+    createClient(),
+    getCurrentUser(),
+  ]);
 
-  if (!claims) {
+  if (!user) {
     redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(localizePath(locale, '/dashboard/animal-profit'))}`);
   }
 
-  if (!(await resolveCurrentUserCommercialAccess()).allowed) {
-    await supabase.auth.signOut();
-    redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(localizePath(locale, '/dashboard/animal-profit'))}&error=subscriptionRequired`);
-  }
-
-  const [, farms] = await Promise.all([
+  const [commercialAccess, , farms] = await Promise.all([
+    resolveCurrentUserCommercialAccess(),
     ensureCurrentUserProfile(),
     getCurrentUserFarms(),
   ]);
+
+  if (!commercialAccess.allowed) {
+    await supabase.auth.signOut();
+    redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(localizePath(locale, '/dashboard/animal-profit'))}&error=subscriptionRequired`);
+  }
   const currentFarm = selectCurrentUserFarm(farms, query.farm);
 
   if (query.farm && farms.length > 0 && !currentFarm) {

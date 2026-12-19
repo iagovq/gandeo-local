@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { notFound, redirect } from 'next/navigation';
 import { Clock3, Grid2X2, MapPinned, Ruler, Sprout, Wheat } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -52,23 +53,70 @@ export default async function PasturesPage({ params, searchParams }: PasturesPag
   const path = localizePath(locale, '/dashboard/pastures');
 
   if (!claims) redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(path)}`);
-  if (!(await resolveCurrentUserCommercialAccess()).allowed) {
+  const [commercialAccess, , farms] = await Promise.all([
+    resolveCurrentUserCommercialAccess(),
+    ensureCurrentUserProfile(),
+    getCurrentUserFarms(),
+  ]);
+
+  if (!commercialAccess.allowed) {
     await supabase.auth.signOut();
     redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(path)}&error=subscriptionRequired`);
   }
 
-  const [, farms] = await Promise.all([ensureCurrentUserProfile(), getCurrentUserFarms()]);
   const currentFarm = selectCurrentUserFarm(farms, query.farm);
   if (query.farm && farms.length > 0 && !currentFarm) redirect(localizePath(locale, '/dashboard/pastures'));
   if (!currentFarm) redirect(localizePath(locale, '/dashboard'));
 
   const farmCapabilities = getFarmCapabilities(currentFarm.role);
-  const canEditFarmData = farmCapabilities.canEditFarmData;
   try {
     await assertCurrentUserFeature('pastures');
   } catch {
     redirect(`${localizePath(locale, '/dashboard')}?farm=${encodeURIComponent(currentFarm.id)}&billingError=pasturesUnavailable`);
   }
+
+  const farmQuery = `?farm=${encodeURIComponent(currentFarm.id)}`;
+  const dashboardPath = `${localizePath(locale, '/dashboard')}${farmQuery}`;
+  const returnHref = resolveDashboardReturnHref(query.returnTo, locale, dashboardPath);
+
+  return (
+    <DashboardShell locale={locale} farmId={currentFarm.id} userEmail={claims.email ?? 'gandeo'} farms={farms} backHref={returnHref} backLabel={labels.back}>
+      <Suspense fallback={<PasturesSkeleton />}>
+        <PasturesContent
+          locale={locale}
+          currentFarm={currentFarm}
+          farmCapabilities={farmCapabilities}
+          labels={labels}
+          query={query}
+        />
+      </Suspense>
+    </DashboardShell>
+  );
+}
+
+function PasturesSkeleton() {
+  return (
+    <DashboardPageContainer className="animate-pulse py-6 md:py-8">
+      <div className="mb-7 h-44 rounded-[2rem] bg-muted/60" />
+      <div className="h-[28rem] rounded-[2rem] bg-muted/60" />
+    </DashboardPageContainer>
+  );
+}
+
+async function PasturesContent({
+  locale,
+  currentFarm,
+  farmCapabilities,
+  labels,
+  query,
+}: {
+  locale: Locale;
+  currentFarm: NonNullable<ReturnType<typeof selectCurrentUserFarm>>;
+  farmCapabilities: ReturnType<typeof getFarmCapabilities>;
+  labels: ReturnType<typeof getMessages>['dashboard']['pastures'];
+  query: { farm?: string; pastureMessage?: string; pastureError?: string; returnTo?: string };
+}) {
+  const canEditFarmData = farmCapabilities.canEditFarmData;
 
   const [pastures, lots, operationalUnits, sectors, grazingOccupations, weather, weatherLocation, zones, pastureRestSettings, cuadernoEntries, evidenceDocuments] = await Promise.all([
     fallbackOnReadError(getPasturesForFarm(currentFarm.id), []),
@@ -84,8 +132,6 @@ export default async function PasturesPage({ params, searchParams }: PasturesPag
     fallbackOnReadError(getFieldEvidenceCandidatesForFarm(currentFarm.id), []),
   ]);
 
-  const farmQuery = `?farm=${encodeURIComponent(currentFarm.id)}`;
-  const dashboardPath = `${localizePath(locale, '/dashboard')}${farmQuery}`;
   const message = query.pastureMessage ? labels.messages[query.pastureMessage as keyof typeof labels.messages] : null;
   const error = query.pastureError ? labels.errors[query.pastureError as keyof typeof labels.errors] ?? labels.errors.saveError : null;
   const mappedPastures = pastures.filter((pasture) => pastureMapPosition(pasture));
@@ -93,7 +139,6 @@ export default async function PasturesPage({ params, searchParams }: PasturesPag
   const totalArea = pastures.reduce((sum, pasture) => sum + (Number(pasture.areaHectares) || 0), 0);
   const grazingCount = pastures.filter((pasture) => pasture.currentLotId || pasture.pastureStatus === 'grazing').length;
   const restingCount = pastures.filter((pasture) => pasture.pastureStatus === 'resting').length;
-  const returnHref = resolveDashboardReturnHref(query.returnTo, locale, dashboardPath);
   const weatherLocationSuggestions = getWeatherLocationSuggestions({
     farm: currentFarm,
     pastures,
@@ -107,7 +152,6 @@ export default async function PasturesPage({ params, searchParams }: PasturesPag
   }
 
   return (
-    <DashboardShell locale={locale} farmId={currentFarm.id} userEmail={claims.email ?? 'gandeo'} farms={farms} backHref={returnHref} backLabel={labels.back}>
       <DashboardPageContainer className="py-6 md:py-8">
         <section data-pasture-summary className="mb-7 overflow-hidden rounded-[2rem] border border-border bg-card shadow-sm">
           <div className="flex flex-col gap-5 px-5 py-6 sm:px-7 sm:py-7 lg:flex-row lg:items-center lg:justify-between">
@@ -149,7 +193,6 @@ export default async function PasturesPage({ params, searchParams }: PasturesPag
           </section>
         </section>
       </DashboardPageContainer>
-    </DashboardShell>
   );
 }
 

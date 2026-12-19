@@ -22,12 +22,16 @@ export async function setup() {
   compose(['up','-d']);
   const settings = config();
   const client = createClient(api,settings.SERVICE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
-  for(let i=0;i<60;i++) {
+  for(let i=0;i<240;i++) {
     try {
-      if ((await fetch(api+'/auth/v1/health')).ok && (await client.storage.listBuckets()).data) break;
+      const [authRes, bucketsRes] = await Promise.all([
+        fetch(api+'/auth/v1/health'),
+        client.storage.listBuckets(),
+      ]);
+      if (authRes.ok && bucketsRes.data) break;
     } catch { /* The containers may still be starting. */ }
-    if (i===59) throw Error('No se pudo iniciar Auth o Storage.');
-    await delay(1000);
+    if (i===239) throw Error('No se pudo iniciar Auth o Storage.');
+    await delay(250);
   }
   const done = new Map(sql(`
     SET client_min_messages = warning;

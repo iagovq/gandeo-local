@@ -28,6 +28,7 @@ const DATABASE_VERSION = 2;
 const OUTBOX_STORE = 'mutations';
 const SNAPSHOT_STORE = 'farmSnapshots';
 const SNAPSHOT_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+const SNAPSHOT_BACKGROUND_FRESH_MS = 15 * 60 * 1000;
 
 type OfflineSnapshotContextValue = {
   snapshot: OfflineFarmSnapshot | null;
@@ -216,8 +217,38 @@ export function OfflineSnapshotProvider({ children }: { children: React.ReactNod
   }, [refreshStorageReadiness]);
 
   useEffect(() => {
-    // Desktop already has the full database. Avoid duplicating it in IndexedDB.
-    if (process.env.NEXT_PUBLIC_GANDEO_DESKTOP === '1') return;
+    // Desktop and local open-source mode already have the full database locally.
+    if (process.env.NEXT_PUBLIC_GANDEO_DESKTOP === '1' || process.env.NEXT_PUBLIC_GANDEO_LOCAL === '1') return;
+
+    let idleHandle: number | null = null;
+    let timeoutHandle: number | null = null;
+
+    const cancelDeferredRefresh = () => {
+      if (idleHandle !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleHandle);
+        idleHandle = null;
+      }
+      if (timeoutHandle !== null) {
+        window.clearTimeout(timeoutHandle);
+        timeoutHandle = null;
+      }
+    };
+
+    const scheduleBackgroundRefresh = (farmId: string, locale: Locale) => {
+      cancelDeferredRefresh();
+      const run = () => {
+        idleHandle = null;
+        timeoutHandle = null;
+        if (!navigator.onLine || activeFarmId.current !== farmId) return;
+        void refreshSnapshot(farmId, locale).catch(() => undefined);
+      };
+      if (typeof window.requestIdleCallback === 'function') {
+        idleHandle = window.requestIdleCallback(run, { timeout: 4000 });
+      } else {
+        timeoutHandle = window.setTimeout(run, 2500);
+      }
+    };
+
     const syncRouteSnapshot = (event?: Event) => {
       const eventFarmId = event instanceof CustomEvent && typeof event.detail?.farmId === 'string'
         ? event.detail.farmId.trim()
@@ -229,7 +260,21 @@ export function OfflineSnapshotProvider({ children }: { children: React.ReactNod
       activeFarmId.current = farmId;
       activeLocale.current = locale;
       rememberActiveFarm(farmId);
-      void refreshSnapshot(farmId, locale).catch(() => undefined);
+
+      // Hydrate from IndexedDB first and only trigger a deferred network refresh
+      // if no fresh snapshot (< 15 min) exists, avoiding a 40-query burst on every load.
+      void hydrateFarmSnapshot(farmId)
+        .then((cached) => {
+          if (activeFarmId.current !== farmId || !navigator.onLine) return;
+          const age = cached ? getSnapshotAge(cached) : null;
+          if (age !== null && age < SNAPSHOT_BACKGROUND_FRESH_MS) return;
+          scheduleBackgroundRefresh(farmId, locale);
+        })
+        .catch(() => {
+          if (activeFarmId.current === farmId && navigator.onLine) {
+            scheduleBackgroundRefresh(farmId, locale);
+          }
+        });
     };
 
     const refreshActiveSnapshot = () => {
@@ -238,6 +283,7 @@ export function OfflineSnapshotProvider({ children }: { children: React.ReactNod
     };
 
     const handleOffline = () => {
+      cancelDeferredRefresh();
       if (activeFarmId.current) void hydrateFarmSnapshot(activeFarmId.current).catch(() => setStatus('unavailable'));
     };
 
@@ -249,6 +295,7 @@ export function OfflineSnapshotProvider({ children }: { children: React.ReactNod
     syncRouteSnapshot();
 
     return () => {
+      cancelDeferredRefresh();
       window.removeEventListener('online', refreshActiveSnapshot);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('popstate', syncRouteSnapshot);

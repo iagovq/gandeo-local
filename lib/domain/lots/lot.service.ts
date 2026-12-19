@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { recordAuditEvent } from '@/lib/domain/audit/audit.service';
 import { normalizeCreateLotInput, normalizeUpdateLotInput } from '@/lib/domain/lots/lot.schema';
 import { countActiveAnimalsByLot } from '@/lib/domain/lots/lot-count.rules';
@@ -86,8 +87,7 @@ async function getAuthenticatedUser(supabase: SupabaseClient) {
   return user;
 }
 
-export async function getLotsForFarm(farmId: string, customClient?: SupabaseClient) {
-  const supabase = customClient ?? await createClient();
+async function fetchLotsForFarm(farmId: string, supabase: SupabaseClient, customClient?: SupabaseClient) {
   const [{ data, error }, memberships, activeAnimals] = await Promise.all([
     supabase
     .from('lots')
@@ -115,6 +115,18 @@ export async function getLotsForFarm(farmId: string, customClient?: SupabaseClie
   const countByLotId = countActiveAnimalsByLot(memberships, new Set(activeAnimals.map((animal) => animal.id)));
 
   return ((data ?? []) as LotRow[]).map((row) => mapLot(row, countByLotId.get(row.id) ?? 0));
+}
+
+const getLotsForFarmCached = cache(async (farmId: string) => {
+  const supabase = await createClient();
+  return fetchLotsForFarm(farmId, supabase);
+});
+
+export async function getLotsForFarm(farmId: string, customClient?: SupabaseClient) {
+  if (!customClient) {
+    return getLotsForFarmCached(farmId);
+  }
+  return fetchLotsForFarm(farmId, customClient, customClient);
 }
 
 export async function getActiveLotMembershipsForFarm(farmId: string, customClient?: SupabaseClient) {

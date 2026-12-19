@@ -99,16 +99,17 @@ export default async function AnimalsPage({
     redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(localizePath(locale, '/dashboard/animals'))}`);
   }
 
-  if (!(await resolveCurrentUserCommercialAccess()).allowed) {
-    await supabase.auth.signOut();
-    redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(localizePath(locale, '/dashboard/animals'))}&error=subscriptionRequired`);
-  }
-
-  const [, entitlements, farms] = await Promise.all([
+  const [commercialAccess, , entitlements, farms] = await Promise.all([
+    resolveCurrentUserCommercialAccess(),
     ensureCurrentUserProfile(),
     getCurrentUserEntitlements(),
     getCurrentUserFarms(),
   ]);
+
+  if (!commercialAccess.allowed) {
+    await supabase.auth.signOut();
+    redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(localizePath(locale, '/dashboard/animals'))}&error=subscriptionRequired`);
+  }
   const currentFarm = selectCurrentUserFarm(farms, query.farm);
 
   if (query.farm && farms.length > 0 && !currentFarm) {

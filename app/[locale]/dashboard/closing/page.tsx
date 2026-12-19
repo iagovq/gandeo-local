@@ -6,6 +6,7 @@ import { OfficialBookDownloadButton } from '@/components/dashboard/OfficialBookD
 import { DashboardShell } from '@/components/navigation/DashboardShell';
 import { DashboardPageContainer } from '@/components/navigation/DashboardPageContainer';
 import { DashboardContextLink } from '@/components/navigation/DashboardContextLink';
+import { getCurrentUser } from '@/lib/auth/current-user';
 import { resolveCurrentUserCommercialAccess } from '@/lib/billing/commercial-access';
 import { getCurrentUserEntitlements } from '@/lib/billing/entitlements';
 import {
@@ -145,25 +146,27 @@ export default async function ClosingPage({
   const dashboard = messages.dashboard;
   const labels = dashboard.closing;
   const query = await searchParams;
-  const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
-  const claims = data?.claims;
+  const [supabase, user] = await Promise.all([
+    createClient(),
+    getCurrentUser(),
+  ]);
   const closingPath = localizePath(locale, '/dashboard/closing');
 
-  if (!claims) {
+  if (!user) {
     redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(closingPath)}`);
   }
 
-  if (!(await resolveCurrentUserCommercialAccess()).allowed) {
-    await supabase.auth.signOut();
-    redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(closingPath)}&error=subscriptionRequired`);
-  }
-
-  const [, farms, entitlements] = await Promise.all([
+  const [commercialAccess, , farms, entitlements] = await Promise.all([
+    resolveCurrentUserCommercialAccess(),
     ensureCurrentUserProfile(),
     getCurrentUserFarms(),
     getCurrentUserEntitlements(),
   ]);
+
+  if (!commercialAccess.allowed) {
+    await supabase.auth.signOut();
+    redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(closingPath)}&error=subscriptionRequired`);
+  }
   const currentFarm = selectCurrentUserFarm(farms, query.farm);
 
   if (query.farm && farms.length > 0 && !currentFarm) {
@@ -196,7 +199,7 @@ export default async function ClosingPage({
   const [year, month] = closing.periodLabel.split('-').map(Number);
 
   return (
-    <DashboardShell locale={locale} farmId={currentFarm.id} userEmail={claims.email ?? 'gandeo'} farms={farms} backHref={returnHref} backLabel={labels.back}>
+    <DashboardShell locale={locale} farmId={currentFarm.id} userEmail={user.email ?? 'gandeo'} farms={farms} backHref={returnHref} backLabel={labels.back}>
 
       <DashboardPageContainer className="py-6 md:py-8">
         <section className="mb-6 overflow-hidden rounded-[2rem] border border-border bg-card shadow-sm">

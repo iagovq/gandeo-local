@@ -233,7 +233,8 @@ const getDashboardDocumentsCached = cache(async (farmId: string) => {
 function getSharedDashboardTransactionStartDate(now = new Date()) {
   const firstDayOfYear = new Date(now.getFullYear(), 0, 1).toISOString().split('T')[0];
   const recentSince = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-  return firstDayOfYear < recentSince ? firstDayOfYear : recentSince;
+  const sixMonthsStart = new Date(now.getFullYear(), now.getMonth() - 5, 1).toISOString().split('T')[0];
+  return [firstDayOfYear, recentSince, sixMonthsStart].sort()[0];
 }
 
 async function fetchDashboardConfirmedTransactions(
@@ -361,7 +362,6 @@ export async function getDashboardKPIs(farmId: string, client?: DashboardReadCli
 }
 
 export async function getMonthlyEconomicData(farmId: string, locale: Locale = 'es'): Promise<MonthlyData[]> {
-  const supabase = await createClient();
   const now = new Date();
   const currentPeriod = getCurrentEconomyPeriod(now);
   const monthDefinitions = Array.from({ length: 6 }, (_, index) => {
@@ -379,17 +379,9 @@ export async function getMonthlyEconomicData(farmId: string, locale: Locale = 'e
   });
   const rangeStart = monthDefinitions[0].start;
   const rangeEnd = monthDefinitions.at(-1)?.end ?? monthDefinitions[0].end;
-  const data = await selectAllPages<{ type: string; total_amount: string | number; date: string | null }>((from, to) =>
-    supabase
-      .from('transactions')
-      .select('type,total_amount,date')
-      .eq('farm_id', farmId)
-      .eq('status', 'confirmed')
-      .gte('date', rangeStart)
-      .lte('date', rangeEnd)
-      .order('id', { ascending: true })
-      .range(from, to),
-  );
+  const data = (
+    await getDashboardConfirmedTransactionsCached(farmId, getSharedDashboardTransactionStartDate(now))
+  ).filter((tx) => tx.date >= rangeStart && tx.date <= rangeEnd);
   const totals = new Map<string, { income: number; expenses: number }>();
 
   for (const transaction of data) {
@@ -637,7 +629,7 @@ export async function getDashboardAlerts(farmId: string, locale: Locale = 'es', 
 
   if (pendingTxDocIds.length > 0) {
     const linkedDocIds = new Set<string>();
-    if (client) {
+    if (client || pendingTxDocIds.length <= 200) {
       const { data: linkedTxs, error: linkedTxsError } = await supabase
         .from('transactions')
         .select('document_id')

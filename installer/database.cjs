@@ -80,7 +80,7 @@ async function database(bundle,root) {
     child.once('error',reject);
     child.once('exit',code=>code===0?resolve():reject(Error('PostgreSQL - '+args[0])));
   });
-  const flags='-h '+host+' -p '+port+' -c shared_buffers=16MB -c max_connections=16 -c work_mem=2MB -c maintenance_work_mem=16MB -c max_parallel_workers_per_gather=0 -c max_logical_replication_workers=0 -c autovacuum_max_workers=1 -c log_min_error_statement=panic'+(process.platform==='win32'?'':" -c unix_socket_directories=''");
+  const flags='-h '+host+' -p '+port+' -c shared_buffers=64MB -c effective_cache_size=256MB -c random_page_cost=1.1 -c max_connections=32 -c work_mem=4MB -c maintenance_work_mem=32MB -c max_parallel_workers_per_gather=0 -c max_logical_replication_workers=0 -c autovacuum_max_workers=1 -c log_min_error_statement=panic'+(process.platform==='win32'?'':" -c unix_socket_directories=''");
   await control('start','-l',join(root,'postgres.log'),'-o',flags);
   const pool=new Pool({host,port,user:'postgres',password,database:'postgres',max:2,idleTimeoutMillis:4000,connectionTimeoutMillis:5000});
   async function close(){await pool.end();await control('stop','-m','fast');}

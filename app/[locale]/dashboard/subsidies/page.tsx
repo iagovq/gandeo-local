@@ -5,6 +5,7 @@ import { SubsidiesReadinessPanel } from '@/components/dashboard/SubsidiesReadine
 import { TerneraGallegaPanel } from '@/components/dashboard/TerneraGallegaPanel';
 import { DashboardShell } from '@/components/navigation/DashboardShell';
 import { DashboardPageContainer } from '@/components/navigation/DashboardPageContainer';
+import { getCurrentUser } from '@/lib/auth/current-user';
 import { resolveCurrentUserCommercialAccess } from '@/lib/billing/commercial-access';
 import { getDocumentsForFarm } from '@/lib/domain/documents/document.service';
 import {
@@ -47,24 +48,27 @@ export default async function SubsidiesPage({
   const dashboard = messages.dashboard;
   const labels = dashboard.subsidies;
   const query = await searchParams;
-  const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
-  const claims = data?.claims;
+  const [supabase, user] = await Promise.all([
+    createClient(),
+    getCurrentUser(),
+  ]);
   const subsidiesPath = localizePath(locale, '/dashboard/subsidies');
 
-  if (!claims) {
+  if (!user) {
     redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(subsidiesPath)}`);
   }
 
-  if (!(await resolveCurrentUserCommercialAccess()).allowed) {
+  const [commercialAccess, , farms] = await Promise.all([
+    resolveCurrentUserCommercialAccess(),
+    ensureCurrentUserProfile(),
+    getCurrentUserFarms(),
+  ]);
+
+  if (!commercialAccess.allowed) {
     await supabase.auth.signOut();
     redirect(`${localizePath(locale, '/login')}?next=${encodeURIComponent(subsidiesPath)}&error=subscriptionRequired`);
   }
 
-  const [, farms] = await Promise.all([
-    ensureCurrentUserProfile(),
-    getCurrentUserFarms(),
-  ]);
   const currentFarm = selectCurrentUserFarm(farms, query.farm);
 
   if (query.farm && farms.length > 0 && !currentFarm) {
@@ -75,17 +79,18 @@ export default async function SubsidiesPage({
     redirect(localizePath(locale, '/dashboard'));
   }
 
-  const documents = await getDocumentsForFarm(currentFarm.id);
+  const [documents, ugmKpi, ixpSummary] = await Promise.all([
+    getDocumentsForFarm(currentFarm.id),
+    getUgmKpiForFarm(currentFarm.id).catch(() => null),
+    getTerneraGallegaSummary(currentFarm.id).catch(() => null),
+  ]);
   const summary = getSubsidyReadinessForDocuments(documents);
-// Newsletter subscription moved to settings
-  const ugmKpi = await getUgmKpiForFarm(currentFarm.id).catch(() => null);
-  const ixpSummary = await getTerneraGallegaSummary(currentFarm.id).catch(() => null);
   const farmQuery = `?farm=${encodeURIComponent(currentFarm.id)}`;
   const dashboardPath = `${localizePath(locale, '/dashboard')}${farmQuery}`;
   const documentsPath = `${localizePath(locale, '/dashboard')}${farmQuery}#documents`;
 
   return (
-    <DashboardShell locale={locale} farmId={currentFarm.id} userEmail={claims.email ?? 'gandeo'} farms={farms} backHref={dashboardPath} backLabel={labels.back}>
+    <DashboardShell locale={locale} farmId={currentFarm.id} userEmail={user.email ?? 'gandeo'} farms={farms} backHref={dashboardPath} backLabel={labels.back}>
 
       <DashboardPageContainer className="py-6 md:py-8">
         <section className="mb-6 overflow-hidden rounded-[2rem] border border-border bg-card shadow-sm">
@@ -116,7 +121,6 @@ export default async function SubsidiesPage({
             labels={messages.dashboard.animals} 
           />
         ) : null}
-
 
         <SubsidiesReadinessPanel
           locale={locale}

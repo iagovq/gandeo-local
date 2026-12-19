@@ -444,6 +444,45 @@ export async function getAnimalPhotoSignedUrl(storagePath: string) {
   return data.signedUrl;
 }
 
+async function getAnimalPhotoSignedUrlsBatch(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  storagePaths: string[],
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  const uniquePaths = [...new Set(storagePaths.filter(Boolean))];
+  if (uniquePaths.length === 0) return result;
+
+  const chunkSize = 100;
+  for (let i = 0; i < uniquePaths.length; i += chunkSize) {
+    const chunk = uniquePaths.slice(i, i + chunkSize);
+    const { data, error } = await supabase.storage
+      .from('animal-photos')
+      .createSignedUrls(chunk, 60 * 15);
+
+    if (!error && Array.isArray(data)) {
+      for (let idx = 0; idx < chunk.length; idx += 1) {
+        const signed = data[idx]?.signedUrl;
+        if (signed) {
+          result.set(chunk[idx], signed);
+        }
+      }
+    }
+  }
+
+  // Fallback for any path not returned by batch signing (e.g. minimal local storage gateway).
+  const missing = uniquePaths.filter((path) => !result.has(path));
+  if (missing.length > 0) {
+    await Promise.all(
+      missing.map(async (path) => {
+        const signedUrl = await getAnimalPhotoSignedUrl(path);
+        result.set(path, signedUrl);
+      }),
+    );
+  }
+
+  return result;
+}
+
 export async function getAnimalPhotosForAnimal(farmId: string, animalId: string) {
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -458,15 +497,16 @@ export async function getAnimalPhotosForAnimal(farmId: string, animalId: string)
     throw new Error(error.message);
   }
 
-  return Promise.all(
-    ((data ?? []) as AnimalPhotoRow[]).map(async (row) => {
-      const photo = mapAnimalPhoto(row);
-      return {
-        ...photo,
-        signedUrl: await getAnimalPhotoSignedUrl(photo.storagePath),
-      };
-    }),
+  const photos = ((data ?? []) as AnimalPhotoRow[]).map(mapAnimalPhoto);
+  const signedMap = await getAnimalPhotoSignedUrlsBatch(
+    supabase,
+    photos.map((photo) => photo.storagePath),
   );
+
+  return photos.map((photo) => ({
+    ...photo,
+    signedUrl: signedMap.get(photo.storagePath) ?? '',
+  }));
 }
 
 export async function getPrimaryAnimalPhotoUrlsForFarm(farmId: string) {
@@ -481,12 +521,18 @@ export async function getPrimaryAnimalPhotoUrlsForFarm(farmId: string) {
     throw new Error(error.message);
   }
 
-  const entries = await Promise.all(
-    ((data ?? []) as AnimalPhotoRow[]).map(async (row) => {
-      const photo = mapAnimalPhoto(row);
-      return [photo.animalId, await getAnimalPhotoSignedUrl(photo.storagePath)] as const;
-    }),
+  const photos = ((data ?? []) as AnimalPhotoRow[]).map(mapAnimalPhoto);
+  if (photos.length === 0) return {};
+
+  const signedMap = await getAnimalPhotoSignedUrlsBatch(
+    supabase,
+    photos.map((photo) => photo.storagePath),
   );
+
+  const entries = photos.map((photo) => [
+    photo.animalId,
+    signedMap.get(photo.storagePath) ?? '',
+  ] as const);
 
   return Object.fromEntries(entries);
 }

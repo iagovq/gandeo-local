@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 import { securityHeaders } from "./lib/config/security-headers.ts";
 
 const nextConfig: NextConfig = {
-  ...(process.env.GANDEO_BUNDLE === '1' ? {output: 'standalone' as const, images:{unoptimized:true}, cacheMaxMemorySize:4*1024*1024,
+  ...(process.env.GANDEO_BUNDLE === '1' ? {output: 'standalone' as const, images:{unoptimized:true}, cacheMaxMemorySize:32*1024*1024,
     outputFileTracingExcludes:{'/*':['./installer/**','./desktop/dist/**','./desktop/build/**','./.qa/**']}} : {}),
   serverExternalPackages: ["pdf-parse", "@napi-rs/canvas"],
   experimental: {
