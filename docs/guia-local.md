@@ -122,7 +122,7 @@ La aplicación instalada escucha únicamente en el propio ordenador. No recibe e
 ### MCP en este ordenador - 0.4.5
 
 1. Abre Gandeo Local y entra en tu explotación. Deja abierto el panel. El cliente MCP o agente debe ejecutarse en el mismo ordenador.
-2. En **Configuración - Developer Settings**, crea una clave para la explotación que quieras consultar (usa **Solo lectura** si solo quieres consultas, o **Lectura y escritura / Administrador** si vas a registrar datos).
+2. En **Configuración - Developer Settings**, crea una clave para la explotación que quieras consultar (usa **Solo lectura** si solo quieres consultas, **Lectura y escritura** para documentos/borradores o **Administrador** si quieres control operativo completo de la explotación desde tu IA).
 3. Pulsa **Copiar prompt** y pégalo directamente en tu IA local o agente en este equipo: el prompt ya incluye el endpoint local (`http://127.0.0.1:3267/api/mcp`), la autorización `Bearer`, la explotación, el nivel de acceso y las instrucciones para verificar `describe_access` antes de usar `get_farm_snapshot`. Trátalo como un secreto privado y nunca envíes una clave local a Cloud.
 4. Opcionalmente, para dejar el servidor guardado de forma permanente en clientes MCP (T3 Code, Claude Desktop, Cursor, etc.), usa **Copiar configuración** (JSON) o, en Codex CLI, guarda la clave en `GANDEO_LOCAL_MCP_TOKEN` y ejecuta `codex mcp add gandeo-local --url http://127.0.0.1:3267/api/mcp --bearer-token-env-var GANDEO_LOCAL_MCP_TOKEN`.
 5. Cada clave corresponde a una sola explotación. Si compartes un prompt por error, revoca la clave al instante y genera una nueva. Si la IA usa un modelo externo, los resultados de las herramientas pueden enviarse a ese proveedor.

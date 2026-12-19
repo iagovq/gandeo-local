@@ -187,21 +187,24 @@ export async function POST(req: NextRequest) {
   if (!auth) return new Response('Unauthorized', { status: 401 });
 
   const sessionId = req.nextUrl.searchParams.get('sessionId');
-  if (sessionId === null && process.env.GANDEO_DESKTOP_TOKEN && process.env.GANDEO_LOCAL === '1') {
+  if (sessionId === null) {
     try {
-      await enforceRateLimit({action:'mcp.request', identifiers:[auth.keyId, getClientIp(req.headers)]});
+      await enforceRateLimit({ action: 'mcp.request', identifiers: [auth.keyId, getClientIp(req.headers)] });
     } catch (error) {
       return rateLimitFailureResponse(error);
     }
-    const {WebStandardStreamableHTTPServerTransport} = await import('@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js');
+    const { WebStandardStreamableHTTPServerTransport } = await import('@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js');
     const transport = new WebStandardStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined, enableJsonResponse:true, maxRequestBodySize:256 * 1024,
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+      maxRequestBodySize: 256 * 1024,
     });
     const server = createMcpServer(auth.userId, auth.farmId, auth.effectiveAccessLevel, auth.keyId);
     try {
       await server.connect(transport);
       const response = await transport.handleRequest(req);
-      response.headers.set('Cache-Control','private, no-store');
+      response.headers.set('Cache-Control', 'private, no-store');
+      response.headers.set('X-Robots-Tag', 'noindex, nofollow');
       return response;
     } finally {
       await server.close();

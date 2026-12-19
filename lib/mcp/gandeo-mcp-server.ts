@@ -22,19 +22,21 @@ type TableConfig = {
   update?: string[];
   userField?: 'created_by' | 'uploaded_by';
   order?: string;
+  primaryKey?: 'id' | 'activity_id';
 };
 
 const TABLES: Record<string, TableConfig> = {
   farms: {
     label: 'Explotaciones',
     select: 'id,name,rega,province,municipality,farm_type,created_by,created_at,updated_at',
+    update: ['name', 'rega', 'province', 'municipality', 'farm_type'],
     order: 'created_at',
   },
   animals: {
     label: 'Animales',
     select: 'id,farm_id,ear_tag,name,sex,breed,birth_date,entry_date,exit_date,status,origin,mother_ear_tag,father_ear_tag,lot_id,notes,created_at,updated_at',
-    create: ['ear_tag', 'name', 'sex', 'breed', 'birth_date', 'entry_date', 'exit_date', 'status', 'origin', 'mother_ear_tag', 'lot_id', 'notes'],
-    update: ['ear_tag', 'name', 'sex', 'breed', 'birth_date', 'entry_date', 'exit_date', 'status', 'origin', 'mother_ear_tag', 'lot_id', 'notes'],
+    create: ['ear_tag', 'name', 'sex', 'breed', 'birth_date', 'entry_date', 'exit_date', 'status', 'origin', 'mother_ear_tag', 'father_ear_tag', 'lot_id', 'notes'],
+    update: ['ear_tag', 'name', 'sex', 'breed', 'birth_date', 'entry_date', 'exit_date', 'status', 'origin', 'mother_ear_tag', 'father_ear_tag', 'lot_id', 'notes'],
     userField: 'created_by',
     order: 'created_at',
   },
@@ -257,16 +259,16 @@ const TABLES: Record<string, TableConfig> = {
   births: {
     label: 'Partos',
     select: 'id,farm_id,mother_id,breeding_event_id,birth_date,birth_time,birth_place,delivery_type,delivery_difficulty,delivery_intervention,veterinarian_attended,sire_id,sire_name,sire_ear_tag_snapshot,sire_status,complications,assisted_by,notes,created_at,updated_at',
-    create: ['mother_id', 'breeding_event_id', 'birth_date', 'delivery_type', 'complications', 'assisted_by', 'notes'],
-    update: ['mother_id', 'breeding_event_id', 'birth_date', 'delivery_type', 'complications', 'assisted_by', 'notes'],
+    create: ['mother_id', 'breeding_event_id', 'birth_date', 'birth_time', 'birth_place', 'delivery_type', 'delivery_difficulty', 'delivery_intervention', 'veterinarian_attended', 'sire_id', 'sire_name', 'sire_ear_tag_snapshot', 'sire_status', 'complications', 'assisted_by', 'notes'],
+    update: ['mother_id', 'breeding_event_id', 'birth_date', 'birth_time', 'birth_place', 'delivery_type', 'delivery_difficulty', 'delivery_intervention', 'veterinarian_attended', 'sire_id', 'sire_name', 'sire_ear_tag_snapshot', 'sire_status', 'complications', 'assisted_by', 'notes'],
     userField: 'created_by',
     order: 'birth_date',
   },
   birth_offspring: {
     label: 'Crías de partos',
     select: 'id,farm_id,birth_id,animal_id,birth_order,sex,weight_kg,vitality,outcome,suckling_status,notes,created_at',
-    create: ['birth_id', 'animal_id', 'birth_order', 'sex', 'weight_kg', 'vitality', 'notes'],
-    update: ['birth_order', 'sex', 'weight_kg', 'vitality', 'notes'],
+    create: ['birth_id', 'animal_id', 'birth_order', 'sex', 'weight_kg', 'vitality', 'outcome', 'suckling_status', 'notes'],
+    update: ['birth_order', 'sex', 'weight_kg', 'vitality', 'outcome', 'suckling_status', 'notes'],
     userField: 'created_by',
     order: 'created_at',
   },
@@ -344,24 +346,26 @@ const TABLES: Record<string, TableConfig> = {
   grazing_occupations: {
     label: 'Ocupaciones de pastoreo',
     select: 'id,farm_id,operational_unit_id,sector_id,lot_id,started_at,ended_at,area_hectares,occupation_kind,status,notes,created_at,updated_at',
-    create: ['operational_unit_id', 'sector_id', 'lot_id', 'started_at', 'ended_at', 'notes'],
-    update: ['operational_unit_id', 'sector_id', 'lot_id', 'started_at', 'ended_at', 'notes'],
+    create: ['operational_unit_id', 'sector_id', 'lot_id', 'started_at', 'ended_at', 'area_hectares', 'occupation_kind', 'status', 'notes'],
+    update: ['operational_unit_id', 'sector_id', 'lot_id', 'started_at', 'ended_at', 'area_hectares', 'occupation_kind', 'status', 'notes'],
     userField: 'created_by',
     order: 'started_at',
   },
   field_activities: {
     label: 'Actividades de campo',
     select: 'id,farm_id,operational_unit_id,sector_id,lot_id,activity_type,incident_category,priority,due_date,planned_date,completed_date,status,provider,notes,created_at,updated_at',
-    create: ['operational_unit_id', 'sector_id', 'lot_id', 'activity_type', 'incident_category', 'priority', 'due_date', 'planned_date', 'completed_date', 'status', 'cost_amount', 'notes'],
-    update: ['operational_unit_id', 'sector_id', 'lot_id', 'activity_type', 'incident_category', 'priority', 'due_date', 'planned_date', 'completed_date', 'status', 'cost_amount', 'notes'],
+    create: ['operational_unit_id', 'sector_id', 'lot_id', 'activity_type', 'incident_category', 'priority', 'due_date', 'planned_date', 'completed_date', 'status', 'provider', 'notes'],
+    update: ['operational_unit_id', 'sector_id', 'lot_id', 'activity_type', 'incident_category', 'priority', 'due_date', 'planned_date', 'completed_date', 'status', 'provider', 'notes'],
     userField: 'created_by',
     order: 'created_at',
   },
   field_mowing_details: {
     label: 'Detalles de siegas',
     select: 'activity_id,farm_id,sector_id,cut_number,cut_date,area_hectares,is_partial,estimated_yield_kg,actual_yield_kg,destination,weather_notes,quality_notes,created_at,updated_at',
-    create: ['activity_id', 'sector_id', 'cut_number', 'area_hectares', 'is_partial', 'estimated_yield_kg', 'actual_yield_kg', 'destination', 'quality_notes'],
-    update: ['sector_id', 'cut_number', 'area_hectares', 'is_partial', 'estimated_yield_kg', 'actual_yield_kg', 'destination', 'quality_notes'],
+    create: ['activity_id', 'sector_id', 'cut_number', 'cut_date', 'area_hectares', 'is_partial', 'estimated_yield_kg', 'actual_yield_kg', 'destination', 'weather_notes', 'quality_notes'],
+    update: ['sector_id', 'cut_number', 'cut_date', 'area_hectares', 'is_partial', 'estimated_yield_kg', 'actual_yield_kg', 'destination', 'weather_notes', 'quality_notes'],
+    userField: 'created_by',
+    primaryKey: 'activity_id',
     order: 'created_at',
   },
   custom_calendar_events: {
@@ -412,6 +416,77 @@ const DAIRY_TABLES = new Set([
   'dairy_batch_outputs',
   'dairy_inventory_movements',
 ]);
+
+const DAIRY_UPDATED_BY_TABLES = new Set([
+  'dairy_tanks',
+  'dairy_lactations',
+  'milk_production_records',
+  'milk_samples',
+  'milk_deliveries',
+  'milk_settlements',
+  'milk_exclusion_periods',
+  'udder_health_events',
+  'dairy_cuaderno_entries',
+  'dairy_products',
+  'dairy_batches',
+]);
+
+const SOFT_DELETE_TABLES = new Set(['animals', 'documents']);
+const PROTECTED_DELETE_TABLES = new Set(['farms', 'audit_events']);
+
+const FOREIGN_KEY_TABLES: Record<string, string | ((table?: string) => string)> = {
+  animal_id: 'animals',
+  mother_id: 'animals',
+  female_id: 'animals',
+  sire_id: 'animals',
+  lot_id: 'lots',
+  current_lot_id: 'lots',
+  document_id: 'documents',
+  contact_id: 'contacts',
+  buyer_contact_id: 'contacts',
+  transaction_id: 'transactions',
+  medication_id: 'medications',
+  treatment_id: 'treatments',
+  tank_id: 'dairy_tanks',
+  delivery_id: 'milk_deliveries',
+  lactation_id: 'dairy_lactations',
+  breeding_event_id: 'breeding_events',
+  birth_id: 'births',
+  batch_id: 'dairy_batches',
+  output_id: 'dairy_batch_outputs',
+  production_record_id: 'milk_production_records',
+  pasture_id: 'pastures',
+  operational_unit_id: 'operational_units',
+  sector_id: 'pasture_sectors',
+  activity_id: 'field_activities',
+  product_id: (table) => (table === 'feed_stock_movements' ? 'feed_products' : 'dairy_products'),
+};
+
+function pickAllowed(input: Record<string, unknown>, allowed: string[]) {
+  return Object.fromEntries(
+    allowed
+      .filter((key) => Object.prototype.hasOwnProperty.call(input, key))
+      .map((key) => [key, input[key]]),
+  );
+}
+
+async function validateForeignReferences(
+  allowedFarmId: string,
+  payload: Record<string, unknown>,
+  targetTable?: string,
+) {
+  const supabase = createAdminClient();
+  for (const [field, resolver] of Object.entries(FOREIGN_KEY_TABLES)) {
+    const value = payload[field];
+    if (typeof value !== 'string' || !value.trim()) continue;
+    const refTable = typeof resolver === 'function' ? resolver(targetTable) : resolver;
+    let query = supabase.from(refTable).select('id')
+      .eq('farm_id', allowedFarmId).eq('id', value);
+    if (SOFT_DELETE_TABLES.has(refTable)) query = query.is('deleted_at', null);
+    const { data: related, error } = await query.maybeSingle();
+    if (error || !related) throw new Error(`mcp_invalid_reference:${field}`);
+  }
+}
 
 function hasAccess(current: McpAccessLevel, operation: Operation) {
   if (operation === 'read') return true;
@@ -490,37 +565,52 @@ async function audit(input: {
 export function createMcpServer(userId: string, allowedFarmId: string, accessLevel: McpAccessLevel = 'read', keyId?: string) {
   const server = new McpServer({
     name: "Gandeo",
-    version: "1.3.0"
+    version: "1.4.0"
   });
 
 
   const webConfirmationTools = new Set(['record_milk_delivery', 'manage_dairy_lactation', 'record_udder_health', 'create_dairy_tank', 'create_medication', 'create_pasture']);
+  const isAdminKey = accessLevel === 'admin';
+  const adminWriteTools = [
+    'create_record',
+    'update_record',
+    'delete_record',
+    'upload_document',
+    'create_medication',
+    'create_pasture',
+    'record_milk_production',
+    'record_milk_sample',
+    'record_milk_delivery',
+    'manage_dairy_lactation',
+    'record_udder_health',
+    'create_dairy_tank',
+  ];
+  const standardWriteTools = [
+    'record_milk_production',
+    'record_milk_sample',
+    'upload_document',
+    'update_record:notifications.read_at',
+  ];
 
   // Recheck the credential inside every callback; a long-lived SSE connection is not authorization.
+  // Admin keys explicitly unlock full farm-scoped operational CRUD & domain tools, audited as mcp.*.
   const guardedTool: typeof server.tool = ((...args: unknown[]) => {
     const toolName = String(args[0]);
-    if (webConfirmationTools.has(toolName)) args[1] = 'Operación bloqueada en MCP: requiere revisión y confirmación en la web de Gandeo.';
+    if (webConfirmationTools.has(toolName) && !isAdminKey) {
+      args[1] = 'Operación restringida en claves read/write: requiere confirmación web en Gandeo o una clave MCP Administrador.';
+    }
     const callback = args[args.length - 1] as (...input: unknown[]) => Promise<unknown>;
     args[args.length - 1] = async (...input: unknown[]) => {
       try {
         if (!keyId) throw new Error('mcp_key_required');
         await assertMcpAuthorization({ keyId, userId, farmId: allowedFarmId, accessLevel });
-        if (webConfirmationTools.has(toolName)) throw new Error('mcp_web_confirmation_required: esta operación requiere revisión y confirmación en Gandeo desde su formulario web');
+        if (webConfirmationTools.has(toolName) && !isAdminKey) {
+          throw new Error('mcp_web_confirmation_required: esta operación requiere revisión y confirmación en Gandeo desde su formulario web o una clave MCP Administrador');
+        }
         const payload = input[0] as Record<string, unknown> | undefined;
         if (payload?.farm_id) assertFarmAccess(String(payload.farm_id), allowedFarmId);
         if (payload && typeof payload.farm_id === 'string') {
-          const foreignTables: Record<string, string> = {
-            animal_id: 'animals', treatment_id: 'treatments', tank_id: 'dairy_tanks',
-            delivery_id: 'milk_deliveries', lactation_id: 'dairy_lactations', buyer_contact_id: 'contacts',
-          };
-          for (const [field, table] of Object.entries(foreignTables)) {
-            if (typeof payload[field] !== 'string') continue;
-            let query = createAdminClient().from(table).select('id')
-              .eq('farm_id', allowedFarmId).eq('id', payload[field]);
-            if (table === 'animals') query = query.is('deleted_at', null);
-            const { data: related, error } = await query.maybeSingle();
-            if (error || !related) throw new Error(`mcp_invalid_reference:${field}`);
-          }
+          await validateForeignReferences(allowedFarmId, payload);
         }
         return await callback(...input);
       } catch (error) {
@@ -543,10 +633,18 @@ export function createMcpServer(userId: string, allowedFarmId: string, accessLev
           can_read: true,
           can_create: hasAccess(accessLevel, 'create'),
           can_update: hasAccess(accessLevel, 'update'),
-          can_delete: false,
-          allowed_write_tools: ['record_milk_production', 'record_milk_sample', 'upload_document', 'update_record:notifications.read_at'],
-          web_confirmation_tools: [...webConfirmationTools],
-          generic_writes: 'notifications.read_at only; business changes require a domain tool or review in Gandeo',
+          can_delete: isAdminKey,
+          allowed_write_tools: isAdminKey
+            ? adminWriteTools
+            : accessLevel === 'write'
+              ? standardWriteTools
+              : [],
+          web_confirmation_tools: isAdminKey ? [] : [...webConfirmationTools],
+          generic_writes: isAdminKey
+            ? 'all whitelisted operational tables scoped to farm_id (audited as mcp.*)'
+            : 'notifications.read_at only; business changes require a domain tool, review in Gandeo, or an admin MCP key',
+          soft_delete_tables: [...SOFT_DELETE_TABLES],
+          protected_tables: [...PROTECTED_DELETE_TABLES],
           tables: Object.fromEntries(Object.entries(TABLES).map(([key, config]) => [key, config.label])),
         }, null, 2),
       }],
@@ -635,22 +733,30 @@ export function createMcpServer(userId: string, allowedFarmId: string, accessLev
           .maybeSingle();
         if (farmError) throw new Error(farmError.message);
 
-        for (const table of tableNames) {
-          const config = TABLES[table];
-          if (DAIRY_TABLES.has(table) && farm?.farm_type !== 'dairy_cattle') {
-            snapshot[table] = { error: 'dairy_farm_required' };
-            continue;
-          }
-          let query = supabase.from(table).select(config.select).limit(limit);
-          query = table === 'farms' ? query.eq('id', allowedFarmId) : query.eq('farm_id', farm_id);
-          if (table === 'notifications') query = query.eq('user_id', userId);
-          if (['animals', 'documents'].includes(table)) query = query.is('deleted_at', null);
-          if (config.order) {
-            query = query.order(config.order, { ascending: table === 'medications' || table === 'farms' });
-          }
-          const { data, error } = await query;
-          snapshot[table] = error ? { error: error.message } : data ?? [];
+        const isDairyFarm = farm?.farm_type === 'dairy_cattle';
+        const eligibleTables = tableNames.filter((table) => !DAIRY_TABLES.has(table) || isDairyFarm);
+        const entries = await Promise.all(
+          eligibleTables.map(async (table) => {
+            const config = TABLES[table];
+            let query = supabase.from(table).select(config.select).limit(limit);
+            query = table === 'farms' ? query.eq('id', allowedFarmId) : query.eq('farm_id', farm_id);
+            if (table === 'notifications') query = query.eq('user_id', userId);
+            if (SOFT_DELETE_TABLES.has(table)) query = query.is('deleted_at', null);
+            if (config.order) {
+              query = query.order(config.order, { ascending: table === 'medications' || table === 'farms' });
+            }
+            const { data, error } = await query;
+            return [table, error ? { error: error.message } : data ?? []] as const;
+          }),
+        );
+        for (const [table, value] of entries) {
+          snapshot[table] = value;
         }
+        snapshot._meta = {
+          farm_type: farm?.farm_type ?? 'unknown',
+          included_tables: eligibleTables.length,
+          skipped_dairy_tables: isDairyFarm ? 0 : DAIRY_TABLES.size,
+        };
 
         await audit({
           farmId: allowedFarmId,
@@ -659,7 +765,7 @@ export function createMcpServer(userId: string, allowedFarmId: string, accessLev
           action: 'mcp.farm_snapshot.read',
           entityType: 'farm',
           entityId: allowedFarmId,
-          metadata: { limitPerTable: limit, tableCount: tableNames.length },
+          metadata: { limitPerTable: limit, tableCount: eligibleTables.length },
         });
 
         return { content: [{ type: "text", text: JSON.stringify(snapshot, null, 2) }] };
@@ -723,27 +829,63 @@ export function createMcpServer(userId: string, allowedFarmId: string, accessLev
 
   guardedTool(
     "create_record",
-    "Crea un registro en una tabla operativa permitida. Requiere acceso de lectura y escritura o administrador.",
+    "Crea un registro en una tabla operativa permitida. En claves Administrador admite cualquier tabla operativa permitida de la explotación (auditada como mcp.create); en claves write permanece bloqueada.",
     {
       farm_id: z.string().describe("ID de la explotación"),
       table: tableNameSchema.describe("Tabla destino"),
       data: z.record(z.string(), z.unknown()).describe("Campos del registro. Solo se aceptan campos permitidos para esa tabla."),
     },
-    async ({ farm_id, table }) => {
+    async ({ farm_id, table, data }) => {
       if (!hasAccess(accessLevel, 'create')) return denied('create', accessLevel);
       try {
         assertFarmAccess(farm_id, allowedFarmId);
         if (DAIRY_TABLES.has(table)) await assertMcpDairyFarm(farm_id, allowedFarmId);
-        throw new Error(`La tabla ${table} requiere un borrador y confirmación en Gandeo o una herramienta de dominio específica; create_record no escribe datos de negocio`);
+        if (!isAdminKey) {
+          throw new Error(`La tabla ${table} requiere un borrador y confirmación en Gandeo o una clave MCP Administrador; create_record no escribe datos de negocio con claves write`);
+        }
+        const config = TABLES[table];
+        if (!config.create || table === 'farms' || table === 'audit_events') {
+          throw new Error(`La tabla ${table} no admite creación desde MCP`);
+        }
+        const allowedData = pickAllowed(data, config.create);
+        if (Object.keys(allowedData).length === 0) {
+          throw new Error(`No hay campos permitidos para crear en ${table}`);
+        }
+        await validateForeignReferences(allowedFarmId, allowedData, table);
+        const payload: Record<string, unknown> = {
+          farm_id,
+          ...allowedData,
+        };
+        if (config.userField) payload[config.userField] = userId;
+        if (DAIRY_UPDATED_BY_TABLES.has(table)) payload.updated_by = userId;
+
+        const supabase = createAdminClient();
+        const { data: created, error } = await supabase
+          .from(table)
+          .insert(payload)
+          .select(config.select)
+          .single();
+        if (error) return { ...toolError(error), isError: true };
+        const createdRecord = created as { id?: string; activity_id?: string } | null;
+        await audit({
+          farmId: farm_id,
+          userId,
+          keyId,
+          action: 'mcp.create',
+          entityType: table,
+          entityId: createdRecord?.id ?? createdRecord?.activity_id ?? null,
+          metadata: { table, fields: Object.keys(allowedData) },
+        });
+        return { content: [{ type: "text" as const, text: JSON.stringify(created, null, 2) }] };
       } catch (error) {
-        return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : String(error)}` }] };
+        return { ...toolError(error), isError: true };
       }
     },
   );
 
   guardedTool(
     "update_record",
-    "Actualiza un registro de una tabla operativa permitida. Requiere acceso de lectura y escritura o administrador.",
+    "Actualiza un registro de una tabla operativa permitida. En claves Administrador admite cualquier tabla operativa permitida (auditada como mcp.update); en claves write solo permite marcar notificaciones propias como leídas.",
     {
       farm_id: z.string().describe("ID de la explotación"),
       table: tableNameSchema.describe("Tabla destino"),
@@ -755,39 +897,126 @@ export function createMcpServer(userId: string, allowedFarmId: string, accessLev
       try {
         assertFarmAccess(farm_id, allowedFarmId);
         if (DAIRY_TABLES.has(table)) await assertMcpDairyFarm(farm_id, allowedFarmId);
-        if (table !== 'notifications' || Object.keys(data).some((field) => field !== 'read_at')) {
-          throw new Error(`La tabla ${table} requiere revisión y confirmación en Gandeo o una herramienta de dominio específica`);
-        }
         const config = TABLES[table];
         const supabase = createAdminClient();
-        const { data: updated, error } = await supabase.from(table)
-          .update({ read_at: new Date().toISOString() })
-          .eq('farm_id', farm_id).eq('user_id', userId).eq('id', id)
-          .select(config.select).single();
-        if (error) throw new Error(error.message);
-        await audit({ farmId: farm_id, userId, action: 'mcp.update', entityType: table, entityId: id, metadata: { fields: ['read_at'] } });
+
+        if (table === 'notifications') {
+          if (Object.keys(data).some((field) => field !== 'read_at')) {
+            throw new Error('En notifications solo se permite actualizar read_at');
+          }
+          const { data: updated, error } = await supabase.from(table)
+            .update({ read_at: new Date().toISOString() })
+            .eq('farm_id', farm_id).eq('user_id', userId).eq('id', id)
+            .select(config.select).single();
+          if (error) throw new Error(error.message);
+          await audit({ farmId: farm_id, userId, keyId, action: 'mcp.update', entityType: table, entityId: id, metadata: { fields: ['read_at'] } });
+          return { content: [{ type: 'text' as const, text: JSON.stringify(updated, null, 2) }] };
+        }
+
+        if (!isAdminKey) {
+          throw new Error(`La tabla ${table} requiere revisión y confirmación en Gandeo o una clave MCP Administrador`);
+        }
+        if (!config.update || table === 'audit_events') {
+          throw new Error(`La tabla ${table} no admite actualización desde MCP`);
+        }
+        const payload = pickAllowed(data, config.update);
+        if (Object.keys(payload).length === 0) {
+          throw new Error('No hay campos permitidos para actualizar');
+        }
+        await validateForeignReferences(allowedFarmId, payload, table);
+        if (DAIRY_UPDATED_BY_TABLES.has(table)) payload.updated_by = userId;
+
+        const pk = config.primaryKey ?? 'id';
+        let query = supabase.from(table).update(payload);
+        query = table === 'farms'
+          ? query.eq('id', allowedFarmId)
+          : query.eq('farm_id', farm_id).eq(pk, id);
+        if (SOFT_DELETE_TABLES.has(table)) query = query.is('deleted_at', null);
+
+        const { data: updated, error } = await query.select(config.select).single();
+        if (error) return { ...toolError(error), isError: true };
+        await audit({
+          farmId: farm_id,
+          userId,
+          keyId,
+          action: 'mcp.update',
+          entityType: table,
+          entityId: table === 'farms' ? allowedFarmId : id,
+          metadata: { table, fields: Object.keys(payload) },
+        });
         return { content: [{ type: 'text' as const, text: JSON.stringify(updated, null, 2) }] };
       } catch (error) {
-        return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : String(error)}` }] };
+        return { ...toolError(error), isError: true };
       }
     },
   );
 
   guardedTool(
     "delete_record",
-    "Borra un registro de una tabla operativa permitida. Requiere acceso administrador.",
+    "Borra un registro de una tabla operativa permitida. Requiere acceso Administrador. En animals y documents realiza borrado lógico (papelera); farms y audit_events están protegidas.",
     {
       farm_id: z.string().describe("ID de la explotación"),
       table: tableNameSchema.describe("Tabla destino"),
       id: z.string().describe("ID del registro"),
     },
-    async ({ farm_id, table }) => {
+    async ({ farm_id, table, id }) => {
       if (!hasAccess(accessLevel, 'delete')) return denied('delete', accessLevel);
       try {
         assertFarmAccess(farm_id, allowedFarmId);
-        throw new Error(`La tabla ${table} no admite borrado desde MCP. Usa la papelera o el formulario de su módulo en Gandeo para conservar originales, auditoría e invariantes`);
+        if (DAIRY_TABLES.has(table)) await assertMcpDairyFarm(farm_id, allowedFarmId);
+        if (PROTECTED_DELETE_TABLES.has(table)) {
+          throw new Error(`La tabla ${table} está protegida y no admite borrado desde MCP`);
+        }
+
+        const supabase = createAdminClient();
+        const softDelete = SOFT_DELETE_TABLES.has(table);
+        if (softDelete) {
+          const trashTime = new Date();
+          const purgeAfter = new Date(trashTime.getTime() + 30 * 24 * 60 * 60 * 1000);
+          const { data: trashed, error } = await supabase
+            .from(table)
+            .update({
+              deleted_at: trashTime.toISOString(),
+              deleted_by: userId,
+              purge_after: purgeAfter.toISOString(),
+            })
+            .eq('farm_id', farm_id)
+            .eq('id', id)
+            .is('deleted_at', null)
+            .select('id')
+            .maybeSingle();
+          if (error) return { ...toolError(error), isError: true };
+          if (!trashed) throw new Error('record_not_found');
+          await audit({
+            farmId: farm_id,
+            userId,
+            keyId,
+            action: 'mcp.delete',
+            entityType: table,
+            entityId: id,
+            metadata: { table, softDelete: true },
+          });
+          return { content: [{ type: "text" as const, text: JSON.stringify({ deleted: true, soft_deleted: true, table, id }, null, 2) }] };
+        }
+
+        const pk = TABLES[table].primaryKey ?? 'id';
+        let query = supabase.from(table).delete().eq('farm_id', farm_id).eq(pk, id);
+        if (table === 'notifications') query = query.eq('user_id', userId);
+        const { data: deleted, error } = await query.select(pk).maybeSingle();
+        if (error) return { ...toolError(error), isError: true };
+        if (!deleted) throw new Error('record_not_found');
+        await audit({
+          farmId: farm_id,
+          userId,
+          keyId,
+          action: 'mcp.delete',
+          entityType: table,
+          entityId: id,
+          metadata: { table, softDelete: false },
+        });
+        return { content: [{ type: "text" as const, text: JSON.stringify({ deleted: true, soft_deleted: false, table, id }, null, 2) }] };
       } catch (error) {
-        return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : String(error)}` }] };
+        return { ...toolError(error), isError: true };
       }
     },
   );
@@ -880,6 +1109,7 @@ export function createMcpServer(userId: string, allowedFarmId: string, accessLev
         await audit({
           farmId: input.farm_id,
           userId,
+          keyId,
           action: 'mcp.dairy.milk_production_recorded',
           entityType: 'milk_production_records',
           entityId,
@@ -940,6 +1170,7 @@ export function createMcpServer(userId: string, allowedFarmId: string, accessLev
         await audit({
           farmId: input.farm_id,
           userId,
+          keyId,
           action: 'mcp.dairy.milk_delivery_recorded',
           entityType: 'milk_deliveries',
           entityId: deliveryId,
@@ -1005,7 +1236,7 @@ export function createMcpServer(userId: string, allowedFarmId: string, accessLev
             .single();
           if (error) throw new Error(error.code === '23505' ? 'dairy_lactation_already_open' : error.message);
           const entityId = (data as { id?: string } | null)?.id;
-          await audit({ farmId: input.farm_id, userId, action: 'mcp.dairy.lactation_opened', entityType: 'dairy_lactations', entityId });
+          await audit({ farmId: input.farm_id, userId, keyId, action: 'mcp.dairy.lactation_opened', entityType: 'dairy_lactations', entityId });
           return { content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] };
         }
 
@@ -1041,6 +1272,7 @@ export function createMcpServer(userId: string, allowedFarmId: string, accessLev
         await audit({
           farmId: input.farm_id,
           userId,
+          keyId,
           action: `mcp.dairy.lactation_${input.operation}`,
           entityType: 'dairy_lactations',
           entityId: input.lactation_id,
@@ -1134,6 +1366,7 @@ export function createMcpServer(userId: string, allowedFarmId: string, accessLev
         await audit({
           farmId: input.farm_id,
           userId,
+          keyId,
           action: 'mcp.dairy.udder_health_recorded',
           entityType: 'udder_health_events',
           entityId: eventId,
@@ -1226,7 +1459,7 @@ export function createMcpServer(userId: string, allowedFarmId: string, accessLev
           .single();
         if (error) throw new Error(error.message);
         const entityId = (data as { id?: string } | null)?.id;
-        await audit({ farmId: input.farm_id, userId, action: 'mcp.dairy.milk_sample_recorded', entityType: 'milk_samples', entityId, metadata: { context: input.context, status: 'draft' } });
+        await audit({ farmId: input.farm_id, userId, keyId, action: 'mcp.dairy.milk_sample_recorded', entityType: 'milk_samples', entityId, metadata: { context: input.context, status: 'draft' } });
         return { content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] };
       } catch (error) {
         return toolError(error);
@@ -1266,7 +1499,7 @@ export function createMcpServer(userId: string, allowedFarmId: string, accessLev
           .single();
         if (error) throw new Error(error.message);
         const entityId = (data as { id?: string } | null)?.id;
-        await audit({ farmId: input.farm_id, userId, action: 'mcp.dairy.tank_created', entityType: 'dairy_tanks', entityId });
+        await audit({ farmId: input.farm_id, userId, keyId, action: 'mcp.dairy.tank_created', entityType: 'dairy_tanks', entityId });
         return { content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] };
       } catch (error) {
         return toolError(error);
@@ -1312,7 +1545,7 @@ export function createMcpServer(userId: string, allowedFarmId: string, accessLev
 
           if (error) return { content: [{ type: "text" as const, text: `Error: ${error.message}` }] };
           const createdRecord = created as { id?: string } | null;
-          await audit({ farmId: farm_id, userId, action: 'mcp.create', entityType: 'medications', entityId: createdRecord?.id, metadata: { table: 'medications' } });
+          await audit({ farmId: farm_id, userId, keyId, action: 'mcp.create', entityType: 'medications', entityId: createdRecord?.id, metadata: { table: 'medications' } });
           return { content: [{ type: "text" as const, text: JSON.stringify(created, null, 2) }] };
         } catch (error) {
           return { content: [{ type: "text" as const, text: `Error: ${error instanceof Error ? error.message : String(error)}` }] };
@@ -1410,7 +1643,7 @@ export function createMcpServer(userId: string, allowedFarmId: string, accessLev
           throw new Error(`FileDbError: ${fileError.message}`);
         }
 
-        await audit({ farmId: farm_id, userId, action: 'mcp.upload_document', entityType: 'documents', entityId: documentId, metadata: { fileName: file_name, mimeType: mime_type } });
+        await audit({ farmId: farm_id, userId, keyId, action: 'mcp.upload_document', entityType: 'documents', entityId: documentId, metadata: { fileName: file_name, mimeType: mime_type } });
         return { content: [{ type: "text", text: JSON.stringify({ id: documentId, storage_path: storagePath }, null, 2) }] };
       } catch (error) {
         return {
@@ -1506,7 +1739,7 @@ export function createMcpServer(userId: string, allowedFarmId: string, accessLev
 
         if (error) return { content: [{ type: "text", text: `Error: ${error.message}` }] };
         const createdRecord = created as { id?: string } | null;
-        await audit({ farmId: input.farm_id, userId, action: 'mcp.create_pasture', entityType: 'pastures', entityId: createdRecord?.id, metadata: { name: input.name } });
+        await audit({ farmId: input.farm_id, userId, keyId, action: 'mcp.create_pasture', entityType: 'pastures', entityId: createdRecord?.id, metadata: { name: input.name } });
         return { content: [{ type: "text", text: JSON.stringify(created, null, 2) }] };
       } catch (error) {
         return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : String(error)}` }] };

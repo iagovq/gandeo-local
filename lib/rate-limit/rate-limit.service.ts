@@ -75,7 +75,7 @@ const defaultLimits: Record<RateLimitAction, RateLimitConfig> = {
   'reports.operational.export': { limit: 30, windowSeconds: 60 * 60 },
   'reports.operational.preview': { limit: 60, windowSeconds: 60 * 60 },
   'mcp.connection': { limit: 10, windowSeconds: 60 * 60 },
-  'mcp.request': { limit: 300, windowSeconds: 60 * 60 },
+  'mcp.request': { limit: 1000, windowSeconds: 60 * 60 },
   'billing.checkout': { limit: 8, windowSeconds: 60 * 60 },
   'billing.portal': { limit: 15, windowSeconds: 60 * 60 },
   'calendar.feed': { limit: 60, windowSeconds: 60 * 60 },
