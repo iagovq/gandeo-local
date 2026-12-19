@@ -121,10 +121,10 @@ La aplicación instalada escucha únicamente en el propio ordenador. No recibe e
 
 ### MCP en este ordenador - 0.4.5
 
-1. Abre Gandeo Local y entra en tu explotación. Deja abierto el panel. El cliente MCP debe ejecutarse en el mismo ordenador.
-2. En **Configuración - Developer Settings**, crea una clave de **Solo lectura** para la explotación que quieras consultar. Si una clave anterior se pegó en un chat o se envió a otro servicio, revócala y genera una nueva.
-3. Configura el cliente con el nombre **gandeo-local** y la URL `http://127.0.0.1:3267/api/mcp`. Guarda la clave en el gestor de secretos del cliente para la cabecera de autorización Bearer. Si admite el JSON de Gandeo, usa **Copiar configuración** únicamente en ese cliente. No pegues la clave ni el JSON en el chat.
-4. Si usas Codex CLI, guarda la clave en la variable de entorno `GANDEO_LOCAL_MCP_TOKEN` del proceso que ejecuta Codex. Ejecuta `codex mcp add gandeo-local --url http://127.0.0.1:3267/api/mcp --bearer-token-env-var GANDEO_LOCAL_MCP_TOKEN`. Reinicia el cliente con esa variable disponible.
-5. Con el cliente configurado, usa **Copiar prompt**. Comprueba el nivel y la explotación con `describe_access` antes de pedir `get_farm_snapshot`. Cada clave corresponde a una explotación. Si la IA usa un modelo externo, los resultados de las herramientas pueden enviarse a ese proveedor.
+1. Abre Gandeo Local y entra en tu explotación. Deja abierto el panel. El cliente MCP o agente debe ejecutarse en el mismo ordenador.
+2. En **Configuración - Developer Settings**, crea una clave para la explotación que quieras consultar (usa **Solo lectura** si solo quieres consultas, o **Lectura y escritura / Administrador** si vas a registrar datos).
+3. Pulsa **Copiar prompt** y pégalo directamente en tu IA local o agente en este equipo: el prompt ya incluye el endpoint local (`http://127.0.0.1:3267/api/mcp`), la autorización `Bearer`, la explotación, el nivel de acceso y las instrucciones para verificar `describe_access` antes de usar `get_farm_snapshot`. Trátalo como un secreto privado y nunca envíes una clave local a Cloud.
+4. Opcionalmente, para dejar el servidor guardado de forma permanente en clientes MCP (T3 Code, Claude Desktop, Cursor, etc.), usa **Copiar configuración** (JSON) o, en Codex CLI, guarda la clave en `GANDEO_LOCAL_MCP_TOKEN` y ejecuta `codex mcp add gandeo-local --url http://127.0.0.1:3267/api/mcp --bearer-token-env-var GANDEO_LOCAL_MCP_TOKEN`.
+5. Cada clave corresponde a una sola explotación. Si compartes un prompt por error, revoca la clave al instante y genera una nueva. Si la IA usa un modelo externo, los resultados de las herramientas pueden enviarse a ese proveedor.
 
 Se admiten Streamable HTTP y SSE. La URL de Cloud usa claves de Cloud. Un agente remoto sin cliente en este ordenador no puede acceder a la aplicación local. Cerrar el panel interrumpe el servicio. Desconectar Gandiño no revoca claves MCP.

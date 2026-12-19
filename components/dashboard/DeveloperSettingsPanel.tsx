@@ -198,21 +198,19 @@ export function DeveloperSettingsPanel({
                   {copiedArtifact === 'token' ? labels.copied : labels.copy}
                 </button>
               </div>
-              {newCredential.accessLevel === 'read' && (
-                <details className="mt-4 rounded-xl border border-border bg-background p-4 text-sm">
-                  <summary className="cursor-pointer font-semibold">Codex · {locale === 'gl' ? 'Só lectura' : 'Solo lectura'}</summary>
-                  <p className="my-3">{MCP_DESKTOP ? (locale === 'gl' ? 'Garda a clave en GANDEO_LOCAL_MCP_TOKEN no equipo onde se executa Codex. Non a pegues no chat.' : 'Guarda la clave en GANDEO_LOCAL_MCP_TOKEN en el equipo donde se ejecuta Codex. No la pegues en el chat.') : locale === 'gl'
-                    ? 'Inicia sesión con ChatGPT en Codex CLI. Garda a clave de Gandeo na variable de contorno GANDEO_MCP_TOKEN e executa este comando no terminal. Non pegues a clave no chat.'
-                    : 'Inicia sesión con ChatGPT en Codex CLI. Guarda la clave de Gandeo en la variable de entorno GANDEO_MCP_TOKEN y ejecuta este comando en la terminal. No pegues la clave en el chat.'}</p>
-                  <code className="block select-all break-words">codex mcp add {MCP_DESKTOP ? 'gandeo-local' : 'gandeo'} --url {MCP_ENDPOINT} --bearer-token-env-var {MCP_DESKTOP ? 'GANDEO_LOCAL_MCP_TOKEN' : 'GANDEO_MCP_TOKEN'}</code>
-                  <p className="mt-2">{locale === 'gl' ? 'Abre Codex desde ese terminal e pide' : 'Abre Codex desde esa terminal y pide'} «Gandeo · describe_access».</p>
-                </details>
-              )}
+              <details className="mt-4 rounded-xl border border-border bg-background p-4 text-sm">
+                <summary className="cursor-pointer font-semibold">Codex CLI · {accessLabels[newCredential.accessLevel]}</summary>
+                <p className="my-3">{MCP_DESKTOP ? (locale === 'gl' ? 'Opcional: para deixalo gardado en Codex CLI, garda a clave en GANDEO_LOCAL_MCP_TOKEN e executa este comando no terminal.' : 'Opcional: para dejarlo guardado en Codex CLI, guarda la clave en GANDEO_LOCAL_MCP_TOKEN y ejecuta este comando en la terminal.') : locale === 'gl'
+                  ? 'Inicia sesión con ChatGPT en Codex CLI. Garda a clave de Gandeo na variable de contorno GANDEO_MCP_TOKEN e executa este comando no terminal.'
+                  : 'Inicia sesión con ChatGPT en Codex CLI. Guarda la clave de Gandeo en la variable de entorno GANDEO_MCP_TOKEN y ejecuta este comando en la terminal.'}</p>
+                <code className="block select-all break-words">codex mcp add {MCP_DESKTOP ? 'gandeo-local' : 'gandeo'} --url {MCP_ENDPOINT} --bearer-token-env-var {MCP_DESKTOP ? 'GANDEO_LOCAL_MCP_TOKEN' : 'GANDEO_MCP_TOKEN'}</code>
+                <p className="mt-2">{locale === 'gl' ? 'Abre Codex desde ese terminal e pide' : 'Abre Codex desde esa terminal y pide'} «Gandeo · describe_access».</p>
+              </details>
               <div className="mt-6 rounded-xl border border-primary/20 bg-background/70 p-5">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <h4 className="font-semibold text-foreground">{labels.promptTitle}</h4>
-                    <p className="mt-1 text-sm leading-6 text-muted-foreground">{MCP_DESKTOP ? (locale === 'gl' ? 'Configura primeiro o cliente MCP neste equipo.' : 'Configura primero el cliente MCP en este equipo.') : labels.promptDescription}</p>
+                    <p className="mt-1 text-sm leading-6 text-muted-foreground">{labels.promptDescription}</p>
                   </div>
                   <button
                     onClick={() => void copyToClipboard(prompt, 'prompt')}
@@ -229,7 +227,7 @@ export function DeveloperSettingsPanel({
                   rows={14}
                   className="mt-4 w-full resize-y rounded-xl border border-border bg-card p-4 font-mono text-xs leading-6 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
-                <p className="mt-3 text-xs leading-5 text-muted-foreground">{MCP_DESKTOP ? (locale === 'gl' ? 'O prompt non inclúe a clave. A configuración JSON si. Gárdaa en privado.' : 'El prompt no incluye la clave. La configuración JSON sí. Guárdala en privado.') : labels.promptWarning}</p>
+                <p className="mt-3 text-xs leading-5 text-muted-foreground">{labels.promptWarning}</p>
                 <details className="mt-4 rounded-xl border border-border bg-card p-4">
                   <summary className="cursor-pointer text-sm font-semibold text-foreground">{labels.jsonTitle}</summary>
                   <p className="mt-2 text-xs leading-5 text-muted-foreground">{labels.jsonDescription}</p>
