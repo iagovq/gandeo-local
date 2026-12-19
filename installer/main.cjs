@@ -1,8 +1,18 @@
 const {app,BrowserWindow,Menu,dialog,session,shell,ipcMain} = require('electron');
-const {join,resolve} = require('node:path');
+const {join,resolve,dirname} = require('node:path');
+const {createHash} = require('node:crypto');
+const {createWriteStream} = require('node:fs');
 const fs = require('node:fs/promises');
+const os = require('node:os');
+const {execFile,spawn} = require('node:child_process');
+const {promisify} = require('node:util');
 const {pathToFileURL} = require('node:url');
+const execFileAsync = promisify(execFile);
 const {start,origin}=require('./server.cjs');
+const repo='iagovq/gandeo-local';
+const releasesPage='https://github.com/'+repo+'/releases';
+const allowedUpdateHosts=new Set(['github.com','objects.githubusercontent.com','release-assets.githubusercontent.com']);
+const maxUpdateBytes=500*1024*1024;
 const cloud='https://app.gandeo.com';
 const bundle=app.isPackaged?join(process.resourcesPath,'bundle'):join(__dirname,'bundle');
 const root=join(app.getPath('userData'),'Datos');
@@ -10,7 +20,7 @@ const assistant=require('./assistant.cjs').assistantProfiles(join(root,'..','Gan
 const welcome=pathToFileURL(join(__dirname,'welcome.html')).href;
 app.commandLine.appendSwitch('disk-cache-size','134217728');
 const prefs={sandbox:true,contextIsolation:true,nodeIntegration:false};
-let win,services,loading=false,quitting=false,pendingQuit=false;
+let win,services,loading=false,quitting=false,pendingQuit=false,pendingUpdate=null,updating=false;
 function finished(){
   loading=false;
   if(pendingQuit)app.quit();
@@ -41,6 +51,139 @@ function allowWeb(content,url) {
 function status(text){
   if(win && !win.isDestroyed() && win.webContents.getURL()===welcome)
     void win.webContents.executeJavaScript('document.querySelector("output").textContent='+JSON.stringify(text));
+}
+function showUpdateBanner(release){
+  if(!win || win.isDestroyed() || win.webContents.getURL()!==welcome)return;
+  if(!release){
+    void win.webContents.executeJavaScript('(()=>{const b=document.getElementById("update-banner");if(b)b.hidden=true;})()');
+    return;
+  }
+  const msg='Nueva versión Gandeo '+release.version+(release.prerelease?' (prueba)':'')+' disponible.';
+  void win.webContents.executeJavaScript(
+    '(()=>{const b=document.getElementById("update-banner");const t=document.getElementById("update-text");if(b&&t){t.textContent='+JSON.stringify(msg)+';b.hidden=false;}})()'
+  );
+}
+function parseVersion(tag){
+  if(typeof tag!=='string')return null;
+  const match=/^v([0-9]+)\.([0-9]+)\.([0-9]+)(-certified)?$/.exec(tag);
+  if(!match)return null;
+  return {version:match[1]+'.'+match[2]+'.'+match[3],parts:[Number(match[1]),Number(match[2]),Number(match[3])],certified:Boolean(match[4])};
+}
+function compareVersions(a,b){
+  const pa=typeof a==='string'?parseVersion('v'+a)?.parts:a;
+  const pb=typeof b==='string'?parseVersion('v'+b)?.parts:b;
+  if(!pa || !pb)return 0;
+  for(let i=0;i<3;i+=1){if(pa[i]!==pb[i])return pa[i]-pb[i];}
+  return 0;
+}
+function assetName(version,platform=process.platform,arch=process.arch){
+  if(platform==='darwin')return 'Gandeo-'+version+'-mac-'+arch+'.dmg';
+  if(platform==='win32')return 'Gandeo-'+version+'-win-x64.exe';
+  return 'Gandeo-'+version+'-linux-x86_64.AppImage';
+}
+function selectRelease(releases,currentVersion,platform=process.platform,arch=process.arch){
+  if(!Array.isArray(releases))return null;
+  const candidates=[];
+  for(const release of releases){
+    if(!release || release.draft)continue;
+    const parsed=parseVersion(release.tag_name);
+    if(!parsed)continue;
+    const name=assetName(parsed.version,platform,arch);
+    const asset=release.assets?.find(item=>item?.name===name);
+    const sums=release.assets?.find(item=>item?.name==='SHA256SUMS.txt');
+    if(!asset?.browser_download_url || !sums?.browser_download_url)continue;
+    candidates.push({
+      tag:release.tag_name,
+      version:parsed.version,
+      parts:parsed.parts,
+      certified:parsed.certified,
+      prerelease:Boolean(release.prerelease),
+      name,
+      downloadUrl:asset.browser_download_url,
+      sumsUrl:sums.browser_download_url,
+    });
+  }
+  candidates.sort((a,b)=>{
+    const cmp=compareVersions(b.parts,a.parts);
+    if(cmp!==0)return cmp;
+    if(a.certified!==b.certified)return a.certified?-1:1;
+    if(a.prerelease!==b.prerelease)return a.prerelease?1:-1;
+    return 0;
+  });
+  const best=candidates[0];
+  if(!best || compareVersions(best.parts,currentVersion)<=0)return null;
+  return best;
+}
+function parseSha256Sums(text,filename){
+  if(typeof text!=='string' || typeof filename!=='string')return null;
+  let found=null;
+  for(const rawLine of text.split(/\r?\n/)){
+    const line=rawLine.trim();
+    if(!line)continue;
+    const match=/^([a-f0-9]{64})\s+\*?(.+)$/i.exec(line);
+    if(!match)continue;
+    if(match[2].trim()===filename){
+      if(found)return null;
+      found=match[1].toLowerCase();
+    }
+  }
+  return found;
+}
+function assertAllowedDownloadUrl(rawUrl){
+  const parsed=new URL(rawUrl);
+  if(parsed.protocol!=='https:' || !allowedUpdateHosts.has(parsed.hostname.toLowerCase()))throw Error('url');
+  return parsed.href;
+}
+async function fetchAllowed(rawUrl,timeoutMs=20000){
+  let current=assertAllowedDownloadUrl(rawUrl);
+  for(let hop=0;hop<6;hop+=1){
+    const response=await fetch(current,{redirect:'manual',signal:AbortSignal.timeout(timeoutMs)});
+    if(response.status>=300 && response.status<400){
+      const location=response.headers.get('location');
+      if(!location)throw Error('redirect');
+      current=assertAllowedDownloadUrl(new URL(location,current).href);
+      continue;
+    }
+    if(!response.ok)throw Error('http');
+    return response;
+  }
+  throw Error('redirect');
+}
+async function downloadVerifiedAsset(release,destDir,onProgress){
+  const sumsRes=await fetchAllowed(release.sumsUrl,15000);
+  const expected=parseSha256Sums(await sumsRes.text(),release.name);
+  if(!expected)throw Error('checksum_missing');
+  const filePath=join(destDir,release.name);
+  const res=await fetchAllowed(release.downloadUrl,300000);
+  const total=Number(res.headers.get('content-length'))||0;
+  if(total>maxUpdateBytes)throw Error('size');
+  if(!res.body)throw Error('empty');
+  const hash=createHash('sha256');
+  const out=createWriteStream(filePath,{mode:0o600});
+  let received=0,lastPct=-1;
+  try{
+    const reader=res.body.getReader();
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      received+=value.byteLength;
+      if(received>maxUpdateBytes)throw Error('size');
+      hash.update(value);
+      if(!out.write(value))await new Promise(resolveWrite=>out.once('drain',resolveWrite));
+      if(total>0 && onProgress){
+        const pct=Math.min(100,Math.floor((received/total)*100));
+        if(pct!==lastPct && (pct%5===0 || pct===100)){lastPct=pct;onProgress(pct);}
+      }
+    }
+    await new Promise((resEnd,rejEnd)=>out.end(err=>err?rejEnd(err):resEnd()));
+    const actual=hash.digest('hex').toLowerCase();
+    if(actual!==expected)throw Error('checksum_mismatch');
+    return filePath;
+  }catch(error){
+    out.destroy();
+    await fs.rm(filePath,{force:true}).catch(()=>{});
+    throw error;
+  }
 }
 async function local(){
   if(loading)return;
@@ -78,21 +221,155 @@ async function migrate(){
   }catch{dialog.showErrorBox('Gandeo','No se pudo abrir la explotación local.');}
   finally{finished();}
 }
-async function updates(){
-  const url='https://github.com/iagovq/gandeo-local/releases';
+async function checkForUpdates({silent=false}={}){
   try{
-    const response=await fetch('https://api.github.com/repos/iagovq/gandeo-local/releases?per_page=20',{signal:AbortSignal.timeout(12000)});
-    if(!response.ok)throw Error();
+    const response=await fetch('https://api.github.com/repos/'+repo+'/releases?per_page=20',{
+      headers:{Accept:'application/vnd.github+json','User-Agent':'Gandeo-Local/'+app.getVersion()},
+      signal:AbortSignal.timeout(12000),
+    });
+    if(!response.ok)throw Error('api');
     const releases=await response.json();
-    const newest=releases.find(r=>!r.draft && /^v[0-9]+\.[0-9]+\.[0-9]+$/.test(r.tag_name));
-    const version=newest.tag_name.slice(1);
-    if(version.localeCompare(app.getVersion(),'en',{numeric:true})<=0)return dialog.showMessageBox(win,{message:'Gandeo '+app.getVersion()+' está actualizado.'});
-    const suffix=process.platform==='darwin'?'mac-'+process.arch+'.dmg':process.platform==='win32'?'win-x64.exe':'linux-x86_64.AppImage';
-    const name='Gandeo-'+version+'-'+suffix;
-    if(!newest.assets.some(a=>a.name===name))throw Error();
-    const result=await dialog.showMessageBox(win,{message:'Gandeo '+version+' disponible',detail:'Guarda una copia antes de instalar. '+(newest.prerelease?'Versión de prueba.':''),buttons:['Ahora no','Descargar para este equipo'],cancelId:0});
-    if(result.response===1)await shell.openExternal('https://github.com/iagovq/gandeo-local/releases/download/v'+version+'/'+name);
-  }catch{await shell.openExternal(url);}
+    const newest=selectRelease(releases,app.getVersion());
+    pendingUpdate=newest;
+    showUpdateBanner(newest);
+    return newest;
+  }catch{
+    if(!silent)throw Error('fetch');
+    return null;
+  }
+}
+async function stopServicesForUpdate(){
+  if(services){
+    status('Guardando y cerrando la base de datos local…');
+    await services.close();
+    services=null;
+  }
+}
+async function installUpdate(release){
+  if(updating || loading)return;
+  updating=true;
+  loading=true;
+  let tempDir=null;
+  let keepTemp=false;
+  try{
+    if(win.webContents.getURL()!==welcome)await win.loadURL(welcome);
+    status('Descargando Gandeo '+release.version+'…');
+    tempDir=await fs.mkdtemp(join(os.tmpdir(),'gandeo-update-'));
+    await fs.chmod(tempDir,0o700).catch(()=>{});
+    const downloaded=await downloadVerifiedAsset(release,tempDir,pct=>{
+      status('Descargando Gandeo '+release.version+'… '+pct+' %');
+    });
+    status('Integridad SHA-256 verificada. Preparando instalación…');
+    if(process.platform==='darwin'){
+      const appPath=app.isPackaged?resolve(process.execPath,'../../..'):'';
+      const canSwap=app.isPackaged && appPath.endsWith('/Gandeo.app');
+      if(canSwap){
+        const parent=dirname(appPath);
+        const mountDir=join(tempDir,'mnt');
+        await fs.mkdir(mountDir,{recursive:true,mode:0o700});
+        try{
+          await fs.access(parent,require('node:fs').constants.W_OK);
+          await execFileAsync('hdiutil',['attach','-nobrowse','-readonly','-mountpoint',mountDir,downloaded],{timeout:60000});
+          const srcApp=join(mountDir,'Gandeo.app');
+          await execFileAsync('codesign',['--verify','--deep','--strict',srcApp],{timeout:60000});
+          const staged=join(parent,'.Gandeo-update-'+process.pid+'.app');
+          const backup=join(parent,'.Gandeo-backup-'+process.pid+'.app');
+          await fs.rm(staged,{recursive:true,force:true}).catch(()=>{});
+          await execFileAsync('ditto',[srcApp,staged],{timeout:120000});
+          await execFileAsync('codesign',['--verify','--deep','--strict',staged],{timeout:60000});
+          await stopServicesForUpdate();
+          const swapScript=[
+            'pid="$1"; mnt="$2"; tmp="$3"; dst="$4"; bak="$5"; tdir="$6"',
+            'i=0; while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 60 ]; do sleep 0.5; i=$((i+1)); done',
+            'rm -rf "$bak"',
+            'if mv "$dst" "$bak"; then',
+            '  if mv "$tmp" "$dst"; then rm -rf "$bak"; else mv "$bak" "$dst"; rm -rf "$tmp"; fi',
+            'else rm -rf "$tmp"; fi',
+            'hdiutil detach "$mnt" -quiet 2>/dev/null || true',
+            'rm -rf "$tdir"',
+            'env -u ELECTRON_RUN_AS_NODE open -a "$dst"',
+          ].join('\n');
+          keepTemp=true;
+          spawn('/bin/sh',['-c',swapScript,'gandeo-update',String(process.pid),mountDir,staged,appPath,backup,tempDir],{detached:true,stdio:'ignore'}).unref();
+          quitting=true;
+          app.exit(0);
+          return;
+        }catch{
+          await execFileAsync('hdiutil',['detach',mountDir,'-quiet']).catch(()=>{});
+        }
+      }
+      keepTemp=true;
+      status('Paquete verificado. Abriendo instalador de Gandeo '+release.version+'…');
+      await shell.openPath(downloaded);
+      dialog.showMessageBox(win,{
+        message:'Arrastra Gandeo a Aplicaciones',
+        detail:'Gandeo '+release.version+' se ha descargado y verificado por SHA-256. Arrastra el icono a Aplicaciones (reemplazar) y vuelve a abrirlo. Tus datos se conservan intactos.',
+      });
+      return;
+    }
+    if(process.platform==='win32'){
+      await stopServicesForUpdate();
+      keepTemp=true;
+      spawn(downloaded,[],{detached:true,stdio:'ignore'}).unref();
+      quitting=true;
+      app.exit(0);
+      return;
+    }
+    await fs.chmod(downloaded,0o755);
+    const currentAppImage=process.env.APPIMAGE;
+    if(currentAppImage){
+      try{
+        const dir=dirname(currentAppImage);
+        await fs.access(dir,require('node:fs').constants.W_OK);
+        const staged=join(dir,'.Gandeo-update-'+process.pid+'.AppImage');
+        await fs.copyFile(downloaded,staged);
+        await fs.chmod(staged,0o755);
+        await stopServicesForUpdate();
+        await fs.rename(staged,currentAppImage);
+        app.relaunch({execPath:currentAppImage});
+        quitting=true;
+        app.exit(0);
+        return;
+      }catch{}
+    }
+    keepTemp=true;
+    shell.showItemInFolder(downloaded);
+    status('AppImage verificado y descargado en '+downloaded+'.');
+  }catch(error){
+    const detail=error?.message==='checksum_mismatch'
+      ?'La verificación SHA-256 no coincidió y el archivo se ha eliminado por seguridad.'
+      :'No se pudo completar la descarga automática. Puedes abrir la página de versiones para actualizar manualmente.';
+    status(detail);
+    const choice=await dialog.showMessageBox(win,{message:'Error al actualizar Gandeo',detail,buttons:['Cerrar','Abrir descargas'],defaultId:0,cancelId:0});
+    if(choice.response===1)await shell.openExternal(releasesPage);
+  }finally{
+    if(tempDir && !keepTemp)await fs.rm(tempDir,{recursive:true,force:true}).catch(()=>{});
+    updating=false;
+    finished();
+  }
+}
+async function updateNow(){
+  if(updating || loading)return;
+  const release=pendingUpdate || await checkForUpdates({silent:true});
+  if(!release)return dialog.showMessageBox(win,{message:'Gandeo '+app.getVersion()+' está actualizado.'});
+  const result=await dialog.showMessageBox(win,{
+    message:'Actualizar a Gandeo '+release.version,
+    detail:'Se descargará y verificará la integridad (SHA-256) antes de instalarla. Tus explotaciones y documentos se conservan.'+(release.prerelease?' (Versión de prueba.)':''),
+    buttons:['Ahora no','Actualizar ahora'],defaultId:1,cancelId:0,
+  });
+  if(result.response===1)await installUpdate(release);
+}
+async function updates(){
+  try{
+    const newest=await checkForUpdates({silent:false});
+    if(!newest)return dialog.showMessageBox(win,{message:'Gandeo '+app.getVersion()+' está actualizado.'});
+    const result=await dialog.showMessageBox(win,{
+      message:'Gandeo '+newest.version+' disponible',
+      detail:'Se descargará y verificará por SHA-256 desde GitHub. Tus datos se conservan.'+(newest.prerelease?' (Versión de prueba.)':''),
+      buttons:['Ahora no','Actualizar ahora'],defaultId:1,cancelId:0,
+    });
+    if(result.response===1)await installUpdate(newest);
+  }catch{await shell.openExternal(releasesPage);}
 }
 function online(){
   if(remote&&!remote.isDestroyed()){remote.focus();return;}
@@ -187,6 +464,7 @@ function open(){
     if(url==='gandeo://cloud/')online();
     if(url==='gandeo://restore/')void restore();
     if(url==='gandeo://transfer/')void migrate();
+    if(url==='gandeo://update/')void updateNow();
   });
   allowWeb(content,origin);
   session.defaultSession.webRequest.onBeforeSendHeaders({urls:[origin+'/*']},(details,done)=>{
@@ -206,7 +484,15 @@ function open(){
     {type:'separator'},{role:'quit'}]},
     {role:'editMenu'},{label:'Vista',submenu:[{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{role:'togglefullscreen'}]}];
   Menu.setApplicationMenu(Menu.buildFromTemplate(menu));
-  void win.loadURL(welcome);
+  void win.loadURL(welcome).then(()=>{
+    if(pendingUpdate)showUpdateBanner(pendingUpdate);
+  });
+  win.webContents.on('did-finish-load',()=>{
+    if(win.webContents.getURL()===welcome && pendingUpdate)showUpdateBanner(pendingUpdate);
+  });
+  if(app.isPackaged && process.env.GANDEO_NO_UPDATE_CHECK!=='1'){
+    setTimeout(()=>void checkForUpdates({silent:true}),1500).unref?.();
+  }
 }
 if(!app.requestSingleInstanceLock())app.quit();
 else{

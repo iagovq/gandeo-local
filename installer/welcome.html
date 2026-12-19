@@ -9,8 +9,13 @@ a{color:#1f4d3a;text-underline-offset:4px}section a{padding:30px;background:whit
 section a:first-child{color:white;background:#1f4d3a}section a:hover,section a:focus-visible{outline:3px solid #84ad88;outline-offset:3px}
 h2{font-size:28px;letter-spacing:-.04em;margin:0}p{margin:12px 0 32px;opacity:.85}strong{margin-top:auto}footer{display:flex;flex-wrap:wrap;justify-content:space-between;margin:26px 0 10px;gap:24px;font-size:14px}
 output{display:block;color:#1f4d3a;min-height:32px;overflow-wrap:anywhere}
+#update-banner{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:24px;padding:14px 18px;border-radius:14px;border:1px solid #bfd4c1;background:#eef5ee;color:#183d2e;font-size:14px}
+#update-banner[hidden]{display:none}
+#update-banner a{white-space:nowrap;font-weight:650;text-decoration:none;background:#1f4d3a;color:white;padding:8px 14px;border-radius:10px}
 </style>
-<main><header><img src="icon.png" alt="">Gandeo</header><h1>¿Dónde quieres trabajar?</h1>
+<main><header><img src="icon.png" alt="">Gandeo</header>
+<aside id="update-banner" hidden><span id="update-text"></span><a href="gandeo://update/">Actualizar ahora →</a></aside>
+<h1>¿Dónde quieres trabajar?</h1>
 <section>
 <a href="gandeo://local/"><h2>En este equipo</h2><p>Guarda tus explotaciones y documentos aquí. Uso gratuito, sin cuenta ni suscripción.</p><strong>Abrir Gandeo Local →</strong></a>
 <a href="gandeo://cloud/"><h2>En la nube</h2><p>Accede a tu cuenta de Gandeo Cloud desde distintos dispositivos con IA integrada.</p><strong>Abrir Gandeo Cloud ↗</strong></a>
