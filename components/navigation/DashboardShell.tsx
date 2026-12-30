@@ -9,6 +9,8 @@ import { UserAccountMenu } from '@/components/dashboard/UserAccountMenu';
 import { FarmTopSelector } from '@/components/dashboard/FarmTopSelector';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import { LazyGandeoBotWidget } from '@/components/dashboard/LazyGandeoBotWidget';
+import { InterfaceModeToggle } from '@/components/dashboard/InterfaceModeToggle';
+import type { DashboardInterfaceMode } from '@/lib/domain/dashboard/interface-mode';
 import { getNotificationsForFarm, getUnreadNotificationsCount } from '@/lib/domain/notifications/notification.service';
 import { PageTransition } from '@/components/ui/PageTransition';
 import type { CurrentUserFarm } from '@/lib/domain/farms/farm.types';
@@ -29,6 +31,8 @@ type DashboardShellProps = {
   children: ReactNode;
   hideNav?: boolean;
   topNavOnly?: boolean;
+  hideFloatingAssistant?: boolean;
+  interfaceMode?: DashboardInterfaceMode;
   viewEditorHref?: string;
   backHref?: string;
   backLabel?: string;
@@ -96,6 +100,8 @@ export function DashboardShell({
   children,
   hideNav = false,
   topNavOnly = false,
+  hideFloatingAssistant = false,
+  interfaceMode = 'advanced',
   viewEditorHref,
   backHref,
   backLabel,
@@ -167,6 +173,9 @@ export function DashboardShell({
       labels={farmSelectorLabels}
     />
   ) : undefined;
+  const modeToggleNode = farmId && !previewBase ? (
+    <InterfaceModeToggle locale={locale} farmId={farmId} currentMode={interfaceMode} />
+  ) : undefined;
   const shellPadding = topNavOnly ? '' : 'pb-24 md:pb-28';
 
   return (
@@ -208,11 +217,13 @@ export function DashboardShell({
             themeNode={themeNode}
             farmSelectorNode={farmSelectorNode}
             mobileFarmSelectorNode={mobileFarmSelectorNode}
+            modeToggleNode={modeToggleNode}
             userMenuNode={userMenuNode}
             notificationNode={notificationNode}
             backHref={backHref}
             backLabel={backLabel}
             hideBottomNav={topNavOnly}
+            hideAssistantButton={hideFloatingAssistant}
             previewBase={previewBase}
             previewView={previewView}
           />
@@ -237,7 +248,7 @@ export function DashboardShell({
       </FarmAccessProvider>
       </AnimalMessagesProvider>
 
-      {!previewBase ? <LazyGandeoBotWidget farmId={farmId} locale={locale} labels={messages.gandeoBot} /> : null}
+      {!previewBase && !hideFloatingAssistant ? <LazyGandeoBotWidget farmId={farmId} locale={locale} labels={messages.gandeoBot} /> : null}
     </div>
   );
 }

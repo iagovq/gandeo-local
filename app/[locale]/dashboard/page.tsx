@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 
+import { cookies } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { MapPin, User } from 'lucide-react';
 
@@ -7,9 +8,14 @@ import BusinessDashboard from '@/components/dashboard/BusinessDashboard';
 import { CreateFirstFarmForm } from '@/components/dashboard/CreateFirstFarmForm';
 import { DashboardOnboardingWizard } from '@/components/dashboard/DashboardOnboardingWizard';
 import { EmptyFarmDashboard } from '@/components/dashboard/EmptyFarmDashboard';
+import { GandinoWorkspace } from '@/components/dashboard/GandinoWorkspace';
 import { UserAccountMenu } from '@/components/dashboard/UserAccountMenu';
 import { DashboardShell } from '@/components/navigation/DashboardShell';
 import { DashboardPageContainer } from '@/components/navigation/DashboardPageContainer';
+import {
+  INTERFACE_MODE_COOKIE,
+  resolveDashboardInterfaceMode,
+} from '@/lib/domain/dashboard/interface-mode';
 import { resolveCurrentUserCommercialAccess } from '@/lib/billing/commercial-access';
 import { getCurrentUserEntitlements } from '@/lib/billing/entitlements';
 import { getCurrentUser } from '@/lib/auth/current-user';
@@ -81,6 +87,7 @@ type DashboardPageProps = {
     memberError?: string;
     billingError?: string;
     editView?: string;
+    mode?: string;
   }>;
 };
 
@@ -202,12 +209,45 @@ export default async function DashboardPage({
     );
   }
 
+  const cookieStore = await cookies();
+  const resolvedMode = query.editView === '1'
+    ? 'advanced'
+    : resolveDashboardInterfaceMode({
+        queryMode: query.mode,
+        cookieMode: cookieStore.get(INTERFACE_MODE_COOKIE)?.value,
+      });
+
+  if (resolvedMode === 'assistant') {
+    const farmLocation = [currentFarm.province, currentFarm.municipality].filter(Boolean).join(' · ') || undefined;
+    return (
+      <DashboardShell
+        locale={locale}
+        farmId={currentFarm.id}
+        userEmail={userEmail}
+        farms={farms}
+        topNavOnly
+        hideFloatingAssistant
+        interfaceMode="assistant"
+      >
+        <GandinoWorkspace
+          farmId={currentFarm.id}
+          farmName={currentFarm.name}
+          farmType={currentFarm.farmType}
+          farmLocation={farmLocation}
+          locale={locale}
+          labels={messages.gandeoBot}
+        />
+      </DashboardShell>
+    );
+  }
+
   return (
     <DashboardShell
       locale={locale}
       farmId={currentFarm.id}
       userEmail={userEmail}
       farms={farms}
+      interfaceMode="advanced"
       viewEditorHref={`${farmScopedHref(locale, currentFarm.id, '/dashboard')}&editView=1`}
     >
       <Suspense fallback={<DashboardSkeleton />}>

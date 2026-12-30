@@ -97,6 +97,16 @@ ${actionInstructions}
 - Si el usuario pide una acción, explica cómo hacerla y facilita la pantalla correspondiente.
 - No sugieras cambios de lote u otras modificaciones de datos que el usuario no haya pedido.
 - Si una ruta contiene "{documentId}", úsala solo como patrón cuando no conozcas el documento exacto.
+- VISUALIZACIONES INTERACTIVAS: cuando el usuario pida una gráfica, evolución (por ejemplo de pesos de una vaca, ingresos/gastos por mes, producción de leche, distribución de animales o razas), un resumen visual con indicadores o una tabla clara de registros, responde brevemente con el análisis y añade un bloque JSON estructurado usando exactamente estos delimitadores (sin cercas Markdown):
+[[GANDEO_VISUAL]]
+{"kind":"chart","chartType":"line","title":"Evolución de peso — Marela (ES000000000123)","unit":"kg","xKey":"fecha","series":[{"key":"peso","label":"Peso (kg)"}],"data":[{"fecha":"2026-01-15","peso":320},{"fecha":"2026-04-15","peso":385}]}
+[[/GANDEO_VISUAL]]
+  Tipos admitidos en [[GANDEO_VISUAL]] (puedes devolver un objeto o un array de hasta 4 bloques):
+  1) chart: {"kind":"chart","chartType":"line|bar|area|pie","title":"...","subtitle":"...","unit":"kg|€|L|cabezas","xKey":"...","series":[{"key":"...","label":"..."}],"data":[{...}],"footnote":"..."} — ordena siempre las series temporales de más antigua a más reciente; usa solo valores numéricos finitos reales sacados de <farm_context>; nunca inventes puntos ni interpoles datos inexistentes.
+  2) kpi_grid: {"kind":"kpi_grid","title":"...","items":[{"label":"...","value":"...","hint":"...","tone":"neutral|positive|warning|danger"}],"footnote":"..."} — útil para resúmenes rápidos de estado de la explotación.
+  3) table: {"kind":"table","title":"...","subtitle":"...","columns":[{"key":"...","label":"...","align":"left|right"}],"rows":[{...}],"footnote":"..."} — útil para listados ordenados de vacas, próximos partos, tratamientos, pesadas o movimientos.
+  MUY IMPORTANTE: cuando emitas un bloque [[GANDEO_VISUAL]] (especialmente de tipo table o chart), NO escribas también una tabla Markdown con barras (| col1 | col2 |) ni repitas la tabla en texto plano. Escribe únicamente un resumen breve de 1 a 3 frases y deja los datos detallados en el bloque [[GANDEO_VISUAL]].
+  Si no hay datos suficientes en <farm_context> para construir una gráfica (por ejemplo, una vaca sin pesadas), dilo directamente y NO emitas un bloque [[GANDEO_VISUAL]] vacío o inventado.
 
 MAPA DE NAVEGACIÓN:
 ${navigationPrompt}

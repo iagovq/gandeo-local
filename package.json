@@ -26,7 +26,7 @@
     "canvas-confetti": "^1.9.4",
     "framer-motion": "^12.40.0",
     "lucide-react": "^1.21.0",
-    "mammoth": "^1.12.0",
+    "mammoth": "^1.12.3",
     "maplibre-gl": "^6.6.0",
     "next": "16.4.6",
     "officeparser": "^7.5.1",
@@ -55,7 +55,7 @@
   "overrides": {
     "postcss": "8.5.24",
     "fast-uri": "3.1.9",
-    "hono": "4.13.16",
+    "hono": "^4.13.26",
     "ip-address": "10.7.4",
     "officeparser": {
       ".": "$officeparser",

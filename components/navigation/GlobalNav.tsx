@@ -49,11 +49,13 @@ export type GlobalNavProps = {
   themeNode: React.ReactNode;
   farmSelectorNode?: React.ReactNode;
   mobileFarmSelectorNode?: React.ReactNode;
+  modeToggleNode?: React.ReactNode;
   userMenuNode: React.ReactNode;
   notificationNode?: React.ReactNode;
   backHref?: string;
   backLabel?: string;
   hideBottomNav?: boolean;
+  hideAssistantButton?: boolean;
   previewBase?: string;
   previewView?: 'home' | 'animals' | 'economy' | 'tools' | 'settings';
 };
@@ -132,11 +134,13 @@ export function GlobalNav({
   themeNode,
   farmSelectorNode,
   mobileFarmSelectorNode,
+  modeToggleNode,
   userMenuNode,
   notificationNode,
   backHref,
   backLabel,
   hideBottomNav = false,
+  hideAssistantButton = false,
   previewBase,
   previewView,
 }: GlobalNavProps) {
@@ -312,7 +316,7 @@ export function GlobalNav({
             ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2 md:gap-3">
-            {hideBottomNav ? (
+            {hideBottomNav && !hideAssistantButton ? (
               <button
                 type="button"
                 data-dashboard-tour-target="gandino"
@@ -327,6 +331,7 @@ export function GlobalNav({
                   : <GandinoIcon size={34} aria-hidden="true" />}
               </button>
             ) : null}
+            {modeToggleNode}
             {farmSelectorNode}
             <span className="hidden sm:inline-flex">{themeNode}</span>
             {notificationNode}

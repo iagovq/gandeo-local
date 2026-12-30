@@ -29,6 +29,11 @@ const nextConfig: NextConfig = {
         { key: "Vary", value: "Accept" },
       ],
     }, {
+      source: "/vendor/tinyasr/:path*",
+      headers: [
+        { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
+      ],
+    }, {
       source: "/api/reports/preview",
       headers: [
         { key: "Content-Security-Policy", value: "base-uri 'self'; frame-ancestors 'self'; object-src 'self'; upgrade-insecure-requests" },

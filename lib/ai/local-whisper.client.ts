@@ -10,10 +10,10 @@ type WorkerResponse =
 const TARGET_SAMPLE_RATE = 16_000;
 
 let sharedWorker: Worker | null = null;
-let activeCandidateIdx = 0;
+const activeCandidateIdxByLocale: Record<'es' | 'gl', number> = { es: 0, gl: 0 };
 let clearedCorruptCache = false;
 let persistenceRequested = false;
-let preloadSent = false;
+let preloadedLocale: 'es' | 'gl' | null = null;
 let nextRequestId = 1;
 
 function requestPersistentBrowserCache() {
@@ -35,7 +35,7 @@ function resetWorker() {
     }
     sharedWorker = null;
   }
-  preloadSent = false;
+  preloadedLocale = null;
 }
 
 /**
@@ -110,13 +110,18 @@ function getWorker(): Worker {
   return sharedWorker;
 }
 
-export function preloadLocalWhisper(): void {
+export function preloadLocalWhisper(locale: 'es' | 'gl' = 'es'): void {
   requestPersistentBrowserCache();
-  if (preloadSent) return;
+  if (preloadedLocale === locale) return;
   try {
     const worker = getWorker();
-    preloadSent = true;
-    worker.postMessage({ type: 'preload', id: nextRequestId++, candidateIdx: activeCandidateIdx });
+    preloadedLocale = locale;
+    worker.postMessage({
+      type: 'preload',
+      id: nextRequestId++,
+      locale,
+      candidateIdx: activeCandidateIdxByLocale[locale],
+    });
   } catch {
     // Handled cleanly on transcribe.
   }
@@ -214,28 +219,34 @@ export async function transcribePcmLocally(
 
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
-      return await runSingleWorkerAttempt(pcm, locale, activeCandidateIdx, clearCacheNext, options);
+      return await runSingleWorkerAttempt(
+        pcm,
+        locale,
+        activeCandidateIdxByLocale[locale],
+        clearCacheNext,
+        options,
+      );
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
         throw error;
       }
 
       const raw = error instanceof Error ? error.message : String(error);
-      const totalCandidates = (error as { totalCandidates?: number })?.totalCandidates ?? 3;
+      const totalCandidates = (error as { totalCandidates?: number })?.totalCandidates ?? 2;
       errors.push(raw.slice(0, 120));
       clearCacheNext = false;
 
-      // Always terminate the worker on failure so transformers.js webInitChain / webInferenceChain start fresh.
+      // Always terminate the worker on failure so WASM/transformers.js state starts fresh.
       resetWorker();
 
-      if (!clearedCorruptCache && /protobuf|onnx|cache|fetch|quota|parse|corrupt/i.test(raw)) {
+      if (!clearedCorruptCache && /protobuf|onnx|cache|fetch|quota|parse|corrupt|gzip|decompression|tinyasr_load/i.test(raw)) {
         clearedCorruptCache = true;
         clearCacheNext = true;
         continue;
       }
 
-      if (activeCandidateIdx + 1 < totalCandidates) {
-        activeCandidateIdx += 1;
+      if (activeCandidateIdxByLocale[locale] + 1 < totalCandidates) {
+        activeCandidateIdxByLocale[locale] += 1;
         continue;
       }
       break;

@@ -60,8 +60,8 @@ function useProfile(farmId: string) {
   return profile;
 }
 
-export function LocalAssistantGate({farmId, locale, openLabel, initiallyOpen, children}: Props & {
-  openLabel: string; initiallyOpen?: boolean; children: (profile: Profile) => ReactNode;
+export function LocalAssistantGate({farmId, locale, openLabel, initiallyOpen, workspaceFallback, children}: Props & {
+  openLabel: string; initiallyOpen?: boolean; workspaceFallback?: (state: 'loading' | 'unconfigured') => ReactNode; children: (profile: Profile) => ReactNode;
 }) {
   const profile = useProfile(farmId);
   const [open, setOpen] = useState(false);
@@ -100,6 +100,9 @@ export function LocalAssistantGate({farmId, locale, openLabel, initiallyOpen, ch
     };
   }, [profile, show]);
   if (profile) return children(profile);
+  if (workspaceFallback) {
+    return <>{workspaceFallback(profile === undefined ? 'loading' : 'unconfigured')}</>;
+  }
   return <>
     <button type="button" aria-label={openLabel} aria-haspopup="dialog" data-dashboard-tour-target="gandino"
       onClick={show}

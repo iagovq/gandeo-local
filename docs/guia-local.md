@@ -93,7 +93,7 @@ La edición de escritorio consulta directamente su propia base de datos aunque f
 
 - **Gandeo Local** indica que los datos se guardan en este equipo. En el menú puedes abrir Configuración o editar la vista. Para terminar, sal de la aplicación.
 - **Iniciar sesión en Gandeo Cloud** abre una ventana independiente. Entrar en Cloud no traslada ni sincroniza la explotación local.
-- Al copiar una clave, un prompt o la configuración, espera a que el botón confirme la copia. Desde 0.4.5 el prompt de escritorio no contiene la clave. La configuración JSON sí la incluye.
+- Al copiar una clave, un prompt o la configuración, espera a que el botón confirme la copia. En escritorio, tanto el prompt autocontenido como la configuración JSON incluyen la clave local; trátalos como secretos privados y nunca los compartas ni los envíes a Cloud.
 - Los servicios internos se ejecutan sin ventanas propias. Pueden aparecer en el monitor de actividad.
 
 ### Conectar Gandiño - escritorio 0.4.3

@@ -5,6 +5,44 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Mic, Square, X } from 'lucide-react';
 import { GandeoThinkingOrb } from '@/components/ui/GandeoThinkingOrb';
 import { downsampleTo16k, preloadLocalWhisper, transcribePcmLocally } from '@/lib/ai/local-whisper.client';
+import { cleanVoiceTranscript, trimSilencePcm } from '@/lib/ai/voice-postprocess';
+
+type BrowserSpeechRecognitionEvent = {
+  resultIndex: number;
+  results: ArrayLike<{
+    isFinal: boolean;
+    0?: { transcript?: string };
+  }>;
+};
+
+type BrowserSpeechRecognitionErrorEvent = {
+  error?: string;
+};
+
+type BrowserSpeechRecognition = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onstart: (() => void) | null;
+  onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null;
+  onerror: ((event: BrowserSpeechRecognitionErrorEvent) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+};
+
+type BrowserSpeechRecognitionCtor = new () => BrowserSpeechRecognition;
+
+function getNativeSpeechRecognitionCtor(): BrowserSpeechRecognitionCtor | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as {
+    SpeechRecognition?: BrowserSpeechRecognitionCtor;
+    webkitSpeechRecognition?: BrowserSpeechRecognitionCtor;
+  };
+  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
+}
 
 export type GandinoVoiceLabels = {
   start: string; stop: string; transcribing: string; error: string; unsupported: string;
@@ -55,6 +93,10 @@ export function GandinoVoiceCapture({ farmId, locale = 'es', disabled, labels, o
   const cancelledRef = useRef(false);
   const requestRef = useRef<AbortController | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const nativeFinalTranscriptRef = useRef('');
+  const nativeInterimTranscriptRef = useRef('');
+  const usingNativeRef = useRef(false);
   const transcribedTextRef = useRef<string | null>(null);
   const callbacksRef = useRef({ onTranscription, onBusyChange });
   useEffect(() => { callbacksRef.current = { onTranscription, onBusyChange }; }, [onTranscription, onBusyChange]);
@@ -81,12 +123,29 @@ export function GandinoVoiceCapture({ farmId, locale = 'es', disabled, labels, o
     }
   }
 
+  function stopNativeRecognition(abort = false) {
+    const rec = recognitionRef.current;
+    if (!rec) return;
+    rec.onstart = null;
+    rec.onresult = null;
+    rec.onerror = null;
+    rec.onend = null;
+    recognitionRef.current = null;
+    try {
+      if (abort) rec.abort();
+      else rec.stop();
+    } catch {
+      // Ignore already-stopped recognition errors.
+    }
+  }
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       cancelledRef.current = true;
       requestRef.current?.abort();
+      stopNativeRecognition(true);
       if (typingRef.current) clearTimeout(typingRef.current);
       stopAudioGraph();
       pcmChunksRef.current = [];
@@ -97,6 +156,7 @@ export function GandinoVoiceCapture({ farmId, locale = 'es', disabled, labels, o
 
   function finish() {
     inFlightRef.current = false;
+    usingNativeRef.current = false;
     transcribedTextRef.current = null;
     if (mountedRef.current) {
       setState('idle');
@@ -108,8 +168,11 @@ export function GandinoVoiceCapture({ farmId, locale = 'es', disabled, labels, o
   function cancel() {
     cancelledRef.current = true;
     requestRef.current?.abort();
+    stopNativeRecognition(true);
     stopAudioGraph();
     pcmChunksRef.current = [];
+    nativeFinalTranscriptRef.current = '';
+    nativeInterimTranscriptRef.current = '';
     setMessage(null);
     setDownloadProgress(null);
     if (state === 'recording') finish();
@@ -139,6 +202,31 @@ export function GandinoVoiceCapture({ farmId, locale = 'es', disabled, labels, o
 
   async function stopAndTranscribe() {
     if (state !== 'recording') return;
+
+    if (usingNativeRef.current) {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      stopNativeRecognition(false);
+      const combined = cleanVoiceTranscript(
+        `${nativeFinalTranscriptRef.current} ${nativeInterimTranscriptRef.current}`,
+      );
+      nativeFinalTranscriptRef.current = '';
+      nativeInterimTranscriptRef.current = '';
+      if (!mountedRef.current || cancelledRef.current) {
+        finish();
+        return;
+      }
+      if (!combined) {
+        setMessage(formatVoiceError(new Error('empty'), resolvedLocale, labels.error));
+      } else {
+        callbacksRef.current.onTranscription(combined);
+      }
+      finish();
+      return;
+    }
+
     stopAudioGraph();
     const chunks = pcmChunksRef.current;
     pcmChunksRef.current = [];
@@ -155,7 +243,8 @@ export function GandinoVoiceCapture({ farmId, locale = 'es', disabled, labels, o
     requestRef.current = controller;
 
     try {
-      const pcm = downsampleTo16k(chunks, sampleRate);
+      const rawPcm = downsampleTo16k(chunks, sampleRate);
+      const pcm = trimSilencePcm(rawPcm);
       const text = await transcribePcmLocally(pcm, {
         locale: resolvedLocale,
         signal: controller.signal,
@@ -167,7 +256,7 @@ export function GandinoVoiceCapture({ farmId, locale = 'es', disabled, labels, o
       });
       requestRef.current = null;
       if (!mountedRef.current || cancelledRef.current) { finish(); return; }
-      const cleaned = text.replace(/\[BLANK_AUDIO\]/gi, '').trim();
+      const cleaned = cleanVoiceTranscript(text);
       if (!cleaned) throw new Error('empty');
       writeTranscription(cleaned);
     } catch (error) {
@@ -179,19 +268,13 @@ export function GandinoVoiceCapture({ farmId, locale = 'es', disabled, labels, o
     }
   }
 
-  async function start() {
-    if (disabled || inFlightRef.current) return;
+  async function startLocalWhisperRecording() {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!navigator.mediaDevices?.getUserMedia || !AudioCtx) {
       setMessage(labels.unsupported);
+      finish();
       return;
     }
-    inFlightRef.current = true;
-    cancelledRef.current = false;
-    callbacksRef.current.onBusyChange(true);
-    setMessage(null);
-    setDownloadProgress(null);
-    setState('requesting');
 
     try {
       // Create & resume AudioContext inside user gesture for iOS / macOS Safari compatibility.
@@ -206,6 +289,7 @@ export function GandinoVoiceCapture({ farmId, locale = 'es', disabled, labels, o
           channelCount: 1,
           echoCancellation: true,
           noiseSuppression: true,
+          autoGainControl: true,
         },
       });
       if (!mountedRef.current || cancelledRef.current) {
@@ -244,7 +328,7 @@ export function GandinoVoiceCapture({ farmId, locale = 'es', disabled, labels, o
 
       setState('recording');
       // Warm up cached model in the background while the user is speaking.
-      preloadLocalWhisper();
+      preloadLocalWhisper(resolvedLocale);
       timerRef.current = setTimeout(() => { void stopAndTranscribe(); }, 60_000);
     } catch (error) {
       stopAudioGraph();
@@ -254,6 +338,110 @@ export function GandinoVoiceCapture({ farmId, locale = 'es', disabled, labels, o
       }
       finish();
     }
+  }
+
+  async function start() {
+    if (disabled || inFlightRef.current) return;
+    inFlightRef.current = true;
+    cancelledRef.current = false;
+    callbacksRef.current.onBusyChange(true);
+    setMessage(null);
+    setDownloadProgress(null);
+    setState('requesting');
+
+    const SpeechCtor = typeof navigator !== 'undefined' && navigator.onLine
+      ? getNativeSpeechRecognitionCtor()
+      : null;
+
+    if (SpeechCtor) {
+      try {
+        const recognition = new SpeechCtor();
+        recognition.lang = resolvedLocale === 'gl' ? 'gl-ES' : 'es-ES';
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.maxAlternatives = 1;
+        nativeFinalTranscriptRef.current = '';
+        nativeInterimTranscriptRef.current = '';
+        usingNativeRef.current = true;
+        recognitionRef.current = recognition;
+
+        recognition.onstart = () => {
+          if (!mountedRef.current || cancelledRef.current) return;
+          setState('recording');
+          timerRef.current = setTimeout(() => { void stopAndTranscribe(); }, 60_000);
+        };
+
+        recognition.onresult = (event) => {
+          if (!mountedRef.current || cancelledRef.current) return;
+          let finalText = nativeFinalTranscriptRef.current;
+          let interimText = '';
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const segment = event.results[i];
+            const piece = segment?.[0]?.transcript ?? '';
+            if (segment?.isFinal) {
+              finalText = `${finalText} ${piece}`.trim();
+            } else {
+              interimText = `${interimText} ${piece}`.trim();
+            }
+          }
+          nativeFinalTranscriptRef.current = finalText;
+          nativeInterimTranscriptRef.current = interimText;
+          const livePreview = cleanVoiceTranscript(`${finalText} ${interimText}`);
+          if (livePreview) {
+            callbacksRef.current.onTranscription(livePreview);
+          }
+        };
+
+        recognition.onerror = (event) => {
+          if (!mountedRef.current || cancelledRef.current) return;
+          const errCode = event.error ?? '';
+          stopNativeRecognition(true);
+          if (timerRef.current) {
+            clearTimeout(timerRef.current);
+            timerRef.current = null;
+          }
+          if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+            setMessage(formatVoiceError(new Error('NotAllowedError'), resolvedLocale, labels.error));
+            finish();
+            return;
+          }
+          if (errCode === 'no-speech') {
+            const existing = cleanVoiceTranscript(nativeFinalTranscriptRef.current);
+            if (!existing) {
+              setMessage(formatVoiceError(new Error('empty'), resolvedLocale, labels.error));
+            }
+            finish();
+            return;
+          }
+          // Network or engine glitch: fall back seamlessly to local Whisper worker.
+          usingNativeRef.current = false;
+          void startLocalWhisperRecording();
+        };
+
+        recognition.onend = () => {
+          if (!mountedRef.current || cancelledRef.current || !usingNativeRef.current) return;
+          if (timerRef.current) {
+            clearTimeout(timerRef.current);
+            timerRef.current = null;
+          }
+          const finalClean = cleanVoiceTranscript(
+            `${nativeFinalTranscriptRef.current} ${nativeInterimTranscriptRef.current}`,
+          );
+          if (finalClean) {
+            callbacksRef.current.onTranscription(finalClean);
+          }
+          finish();
+        };
+
+        recognition.start();
+        return;
+      } catch {
+        stopNativeRecognition(true);
+        usingNativeRef.current = false;
+      }
+    }
+
+    await startLocalWhisperRecording();
   }
 
   const busy = state !== 'idle';

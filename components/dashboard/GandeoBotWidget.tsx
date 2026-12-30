@@ -1,13 +1,11 @@
 'use client';
 
-import { ModalPortal } from '@/components/ui/ModalPortal';
 import { LocalAssistantGate, type Profile } from './LocalAssistant';
-import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { GandinoVoiceCapture, type GandinoVoiceLabels } from '@/components/dashboard/GandinoVoiceCapture';
 import { useState, useRef, useEffect } from 'react';
 import { useReducedMotion } from '@/lib/ui/use-reduced-motion';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, Check, Grip, Maximize2, Minimize2, Send, X } from 'lucide-react';
+import { AlertCircle, ArrowUpRight, BarChart3, Camera, Check, ChevronDown, Copy, FileText, Grip, LayoutDashboard, Maximize2, Minimize2, PanelLeft, Paperclip, Plus, PlusCircle, RefreshCw, RotateCcw, Send, Sparkles, Square, SquarePen, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import Link from 'next/link';
 import { localizePath, stripLocaleFromPathname } from '@/lib/i18n/navigation';
@@ -15,15 +13,47 @@ import type { Locale } from '@/lib/i18n/config';
 import { GandeoThinkingOrb } from '@/components/ui/GandeoThinkingOrb';
 import { GandinoIcon } from '@/components/icons/GandinoIcon';
 import { LiquidReveal, LiquidSurface } from '@/components/ui/liquid';
+import { ModalPortal } from '@/components/ui/ModalPortal';
 import { confirmGandeoActionDraft, discardGandeoActionDraft } from '@/app/dashboard/gandeo-actions';
 import { gandeoBotActionDraftSchema, type GandeoBotActionDraftDisplay } from '@/lib/ai/gandeo-bot-actions';
+import { parseGandeoBotVisualBlocks, type GandeoBotVisualBlock } from '@/lib/ai/gandeo-bot-visuals';
+import { GandeoBotVisuals } from '@/components/dashboard/GandeoBotVisuals';
+import { GandinoChatSidebar } from '@/components/dashboard/GandinoChatSidebar';
+import { deriveConversationTitle, type GandinoConversationSummary } from '@/lib/domain/gandeo/chat-history.types';
+
+type UploadedDocRef = {
+  id: string;
+  title: string;
+  filename: string;
+  href: string;
+};
+
+type PendingAttachment = {
+  id: string;
+  file: File;
+  previewUrl?: string;
+};
 
 type Message = {
   role: 'user' | 'assistant';
   content: string;
+  visuals?: GandeoBotVisualBlock[];
+  uploadedDocuments?: UploadedDocRef[];
   actionDraft?: GandeoBotActionDraftDisplay;
   actionDraftStatus?: 'pending' | 'saving' | 'saved' | 'discarded' | 'error' | 'permission_error' | 'unknown';
+  isError?: boolean;
+  retryPrompt?: string;
 };
+
+const MAX_CHAT_ATTACHMENTS = 4;
+const MAX_CHAT_FILE_BYTES = 10 * 1024 * 1024;
+const ACCEPTED_CHAT_FILES = '.pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.csv,.xls,.xlsx,.ppt,.pptx,application/pdf,image/jpeg,image/png,image/webp,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation';
+
+function formatAttachmentBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 type AssistantPanelSize = { width: number; height: number };
 type ResizeEdge = 'top' | 'left' | 'corner';
@@ -210,8 +240,13 @@ export type GandeoBotActionLabels = {
 
 export type GandeoBotWidgetProps = {
   farmId?: string;
+  farmName?: string;
+  farmType?: 'beef_cattle' | 'dairy_cattle' | null;
+  farmLocation?: string;
   locale: string;
   initiallyOpen?: boolean;
+  variant?: 'floating' | 'workspace';
+  onSwitchToAdvanced?: () => void;
   labels: {
     voice: GandinoVoiceLabels;
     title: string;
@@ -239,6 +274,7 @@ export type GandeoBotWidgetProps = {
 
 type ChatApiResponse = {
   content?: unknown;
+  visuals?: unknown;
   supportRequired?: unknown;
   supportReason?: unknown;
   actionDraft?: unknown;
@@ -292,18 +328,108 @@ function notifyAiLimitsChanged() {
   window.dispatchEvent(new CustomEvent('gandeo:ai-limits-changed'));
 }
 
-export function GandeoBotWidget(props: GandeoBotWidgetProps) {
-  if (process.env.NEXT_PUBLIC_GANDEO_DESKTOP === '1' && props.farmId) {
-    return <LocalAssistantGate key={props.farmId} farmId={props.farmId} locale={props.locale === 'gl' ? 'gl' : 'es'} openLabel={props.labels.openLabel} initiallyOpen={props.initiallyOpen}>
-      {profile => <FarmGandeoBotWidget key={profile.revision} {...props} profile={profile} />}
-    </LocalAssistantGate>;
-  }
-  return <FarmGandeoBotWidget key={`${props.farmId ?? 'none'}:${props.locale}`} {...props} />;
+function LocalWorkspaceUnconfigured({
+  farmId,
+  farmName,
+  locale,
+  onSwitchToAdvanced,
+}: {
+  farmId: string;
+  farmName?: string;
+  locale: Locale;
+  onSwitchToAdvanced?: () => void;
+}) {
+  const gl = locale === 'gl';
+  const settingsHref = `${localizePath(locale, '/dashboard/settings/preferences')}?farm=${encodeURIComponent(farmId)}#gandino`;
+  return (
+    <div className="mx-auto flex min-h-[calc(100dvh-var(--dashboard-header-height)-2rem)] max-w-2xl flex-col items-center justify-center px-4 py-10 text-center">
+      <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-primary/15 text-primary shadow-sm">
+        <GandinoIcon size={42} aria-hidden="true" />
+      </div>
+      {farmName ? (
+        <span className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-xs font-semibold text-muted-foreground">
+          {farmName}
+        </span>
+      ) : null}
+      <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
+        {gl ? 'Conecta o teu modelo de IA para usar Gandiño' : 'Conecta tu modelo de IA para usar Gandiño'}
+      </h1>
+      <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">
+        {gl
+          ? 'En Gandeo Local ti decides que IA usar: un modelo local no teu equipo (Ollama, LM Studio...) ou a túa propia conta/API. Se prefires traballar a man sen IA, entra directamente no modo avanzado.'
+          : 'En Gandeo Local tú decides qué IA usar: un modelo local en tu equipo (Ollama, LM Studio...) o tu propia cuenta/API. Si prefieres trabajar a mano sin IA, entra directamente en el modo avanzado.'}
+      </p>
+      <div className="mt-7 flex flex-col gap-3 sm:flex-row">
+        <Link
+          href={settingsHref}
+          className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
+        >
+          <Sparkles className="h-4 w-4" aria-hidden="true" />
+          {gl ? 'Conectar modelo de IA' : 'Conectar modelo de IA'}
+        </Link>
+        {onSwitchToAdvanced ? (
+          <button
+            type="button"
+            onClick={onSwitchToAdvanced}
+            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-border bg-card px-6 text-sm font-semibold text-foreground transition-colors hover:bg-muted"
+          >
+            <LayoutDashboard className="h-4 w-4" aria-hidden="true" />
+            {gl ? 'Entrar en modo avanzado' : 'Entrar en modo avanzado'}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
 }
 
-function FarmGandeoBotWidget({ farmId, locale, labels, initiallyOpen = false, profile }: GandeoBotWidgetProps & {profile?: Profile}) {
+export function GandeoBotWidget(props: GandeoBotWidgetProps) {
+  const isWorkspace = props.variant === 'workspace';
+  const resolvedLocale: Locale = props.locale === 'gl' ? 'gl' : 'es';
+  if (process.env.NEXT_PUBLIC_GANDEO_DESKTOP === '1' && props.farmId) {
+    return (
+      <LocalAssistantGate
+        key={props.farmId}
+        farmId={props.farmId}
+        locale={resolvedLocale}
+        openLabel={props.labels.openLabel}
+        initiallyOpen={props.initiallyOpen}
+        workspaceFallback={isWorkspace ? (state) => (
+          state === 'loading' ? (
+            <div className="mx-auto flex min-h-[60vh] max-w-2xl items-center justify-center px-4">
+              <div className="h-10 w-10 animate-pulse rounded-full bg-primary/20" />
+            </div>
+          ) : (
+            <LocalWorkspaceUnconfigured
+              farmId={props.farmId!}
+              farmName={props.farmName}
+              locale={resolvedLocale}
+              onSwitchToAdvanced={props.onSwitchToAdvanced}
+            />
+          )
+        ) : undefined}
+      >
+        {profile => <FarmGandeoBotWidget key={profile.revision} {...props} profile={profile} />}
+      </LocalAssistantGate>
+    );
+  }
+  return <FarmGandeoBotWidget key={`${props.farmId ?? 'none'}:${props.locale}:${props.variant ?? 'floating'}`} {...props} />;
+}
+
+function FarmGandeoBotWidget({
+  farmId,
+  farmName,
+  farmType,
+  farmLocation,
+  locale,
+  labels,
+  initiallyOpen = false,
+  variant = 'floating',
+  onSwitchToAdvanced,
+  profile,
+}: GandeoBotWidgetProps & {profile?: Profile}) {
+  const isWorkspace = variant === 'workspace';
   const router = useRouter();
-  const [isOpen, setIsOpen] = useState(initiallyOpen);
+  const [isOpen, setIsOpen] = useState(isWorkspace ? true : initiallyOpen);
   const [isExpanded, setIsExpanded] = useState(false);
   const reducedMotion = useReducedMotion();
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -313,12 +439,419 @@ function FarmGandeoBotWidget({ farmId, locale, labels, initiallyOpen = false, pr
   const [panelSize, setPanelSize] = useState<AssistantPanelSize | null>(null);
   const panelFrameRef = useRef<HTMLDivElement>(null);
   const stopResizeRef = useRef<(() => void) | null>(null);
-  const [messages, setMessages] = useState<Message[]>(() => [
-    { role: 'assistant', content: labels.greeting },
-  ]);
+  const chatStorageKey = farmId ? `gandeo:chat-history-v1:${farmId}` : null;
+  const localConversationsKey = farmId ? `gandeo:local-conversations-v1:${farmId}` : null;
+  const [messages, setMessages] = useState<Message[]>(() => (
+    isWorkspace ? [] : [{ role: 'assistant', content: labels.greeting }]
+  ));
+  const [conversations, setConversations] = useState<GandinoConversationSummary[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [conversationsLoading, setConversationsLoading] = useState(false);
+  const [historyStorageMode, setHistoryStorageMode] = useState<'server' | 'local'>('server');
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [input, setInput] = useState('');
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const [isAttachMenuOpen, setIsAttachMenuOpen] = useState(false);
+  const dragDepthRef = useRef(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const attachMenuRef = useRef<HTMLDivElement>(null);
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const hydratedStorageRef = useRef(false);
+
+  useEffect(() => {
+    if (!isAttachMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (attachMenuRef.current && !attachMenuRef.current.contains(event.target as Node)) {
+        setIsAttachMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsAttachMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isAttachMenuOpen]);
+
+  const addFilesToAttachments = (fileList: FileList | File[]) => {
+    const incoming = Array.from(fileList);
+    if (incoming.length === 0) return;
+    setAttachmentError(null);
+    setAttachments((current) => {
+      const next = [...current];
+      for (const file of incoming) {
+        if (next.length >= MAX_CHAT_ATTACHMENTS) {
+          setAttachmentError(locale === 'gl'
+            ? `Podes anexar ata ${MAX_CHAT_ATTACHMENTS} arquivos por mensaxe.`
+            : `Puedes adjuntar hasta ${MAX_CHAT_ATTACHMENTS} archivos por mensaje.`);
+          break;
+        }
+        if (file.size > MAX_CHAT_FILE_BYTES) {
+          setAttachmentError(locale === 'gl'
+            ? `"${file.name}" supera o límite de 10 MB.`
+            : `"${file.name}" supera el límite de 10 MB.`);
+          continue;
+        }
+        const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
+        next.push({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          file,
+          previewUrl,
+        });
+      }
+      return next;
+    });
+  };
+
+  const removeAttachment = (id: string) => {
+    setAttachments((current) => {
+      const target = current.find((item) => item.id === id);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return current.filter((item) => item.id !== id);
+    });
+    setAttachmentError(null);
+  };
+
+  const clearAttachments = () => {
+    setAttachments((current) => {
+      for (const item of current) {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      }
+      return [];
+    });
+    setAttachmentError(null);
+  };
+
+  const handleWorkspaceDragEnter = (event: React.DragEvent) => {
+    if (!event.dataTransfer?.types?.includes('Files')) return;
+    event.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDraggingFiles(true);
+  };
+
+  const handleWorkspaceDragOver = (event: React.DragEvent) => {
+    if (!event.dataTransfer?.types?.includes('Files')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleWorkspaceDragLeave = (event: React.DragEvent) => {
+    if (!event.dataTransfer?.types?.includes('Files')) return;
+    event.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDraggingFiles(false);
+    }
+  };
+
+  const handleWorkspaceDrop = (event: React.DragEvent) => {
+    event.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDraggingFiles(false);
+    if (event.dataTransfer?.files?.length) {
+      addFilesToAttachments(event.dataTransfer.files);
+      requestAnimationFrame(() => inputRef.current?.focus());
+    }
+  };
+
+  const handleComposerPaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const pastedFiles = Array.from(event.clipboardData?.files ?? []);
+    if (pastedFiles.length > 0) {
+      event.preventDefault();
+      addFilesToAttachments(pastedFiles);
+    }
+  };
+
+  useEffect(() => {
+    if (!isWorkspace) return;
+    queueMicrotask(() => {
+      if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+        setIsSidebarOpen(true);
+      }
+    });
+  }, [isWorkspace]);
+
+  const readLocalConversationStore = (): Record<string, { summary: GandinoConversationSummary; messages: Message[] }> => {
+    if (!localConversationsKey) return {};
+    try {
+      const raw = localStorage.getItem(localConversationsKey);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as unknown;
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, { summary: GandinoConversationSummary; messages: Message[] }>) : {};
+    } catch {
+      return {};
+    }
+  };
+
+  const writeLocalConversationStore = (store: Record<string, { summary: GandinoConversationSummary; messages: Message[] }>) => {
+    if (!localConversationsKey) return;
+    try {
+      const entries = Object.entries(store)
+        .sort((a, b) => b[1].summary.updatedAt.localeCompare(a[1].summary.updatedAt))
+        .slice(0, 30);
+      localStorage.setItem(localConversationsKey, JSON.stringify(Object.fromEntries(entries)));
+    } catch {
+      // Ignore storage quota errors.
+    }
+  };
+
+  useEffect(() => {
+    if (!isWorkspace || !farmId) return;
+    let active = true;
+    queueMicrotask(() => { if (active) setConversationsLoading(true); });
+    void fetch(`/api/ai/conversations?farmId=${encodeURIComponent(farmId)}`)
+      .then((res) => (res.ok ? res.json() : { unavailable: true }))
+      .then((data: { conversations?: GandinoConversationSummary[]; unavailable?: boolean }) => {
+        if (!active) return;
+        if (data?.unavailable) {
+          setHistoryStorageMode('local');
+          const store = readLocalConversationStore();
+          const localList = Object.values(store)
+            .map((entry) => entry.summary)
+            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+          setConversations(localList);
+        } else {
+          setHistoryStorageMode('server');
+          setConversations(Array.isArray(data?.conversations) ? data.conversations : []);
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setHistoryStorageMode('local');
+        const store = readLocalConversationStore();
+        setConversations(
+          Object.values(store)
+            .map((entry) => entry.summary)
+            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+        );
+      })
+      .finally(() => {
+        if (active) setConversationsLoading(false);
+      });
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isWorkspace, farmId]);
+
+  const persistExchangeToHistory = async (params: {
+    userContent: string;
+    assistantContent: string;
+    assistantVisuals: GandeoBotVisualBlock[];
+    conversationId: string | null;
+    nextMessages: Message[];
+  }) => {
+    if (!isWorkspace || !farmId) return;
+    const nowIso = new Date().toISOString();
+
+    const saveLocally = () => {
+      const id = params.conversationId ?? `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const store = readLocalConversationStore();
+      const existing = store[id];
+      const summary: GandinoConversationSummary = existing
+        ? { ...existing.summary, updatedAt: nowIso }
+        : {
+            id,
+            farmId,
+            title: deriveConversationTitle(params.userContent),
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+      const cleanMessages = params.nextMessages
+        .filter((m) => !m.isError && !m.actionDraft && (m.content.trim() || (m.visuals && m.visuals.length > 0)))
+        .slice(-30)
+        .map((m) => ({
+          role: m.role,
+          content: m.content,
+          ...(m.visuals && m.visuals.length > 0 ? { visuals: m.visuals } : {}),
+        }));
+      store[id] = { summary, messages: cleanMessages };
+      writeLocalConversationStore(store);
+      setActiveConversationId(id);
+      setConversations((current) => [summary, ...current.filter((item) => item.id !== id)]);
+    };
+
+    if (historyStorageMode === 'local') {
+      saveLocally();
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/ai/conversations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          farmId,
+          conversationId: params.conversationId,
+          userContent: params.userContent,
+          assistantContent: params.assistantContent,
+          assistantVisuals: params.assistantVisuals,
+        }),
+      });
+      if (!res.ok) {
+        setHistoryStorageMode('local');
+        saveLocally();
+        return;
+      }
+      const data = (await res.json()) as { conversation?: GandinoConversationSummary | null; unavailable?: boolean };
+      if (data.unavailable || !data.conversation) {
+        setHistoryStorageMode('local');
+        saveLocally();
+        return;
+      }
+      const saved = data.conversation;
+      setActiveConversationId(saved.id);
+      setConversations((current) => [saved, ...current.filter((item) => item.id !== saved.id)]);
+    } catch {
+      setHistoryStorageMode('local');
+      saveLocally();
+    }
+  };
+
+  const selectConversation = async (conversationId: string) => {
+    if (!farmId || conversationId === activeConversationId) {
+      if (typeof window !== 'undefined' && window.innerWidth < 768) setIsSidebarOpen(false);
+      return;
+    }
+    stopGeneration();
+    setActiveConversationId(conversationId);
+    setSelectedDrafts(new Set());
+    setBatchMessage(null);
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setIsSidebarOpen(false);
+    }
+
+    if (historyStorageMode === 'local' || conversationId.startsWith('local-')) {
+      const store = readLocalConversationStore();
+      const found = store[conversationId];
+      setMessages(found?.messages ?? []);
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/ai/conversations/${encodeURIComponent(conversationId)}?farmId=${encodeURIComponent(farmId)}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as { messages?: Array<{ role: 'user' | 'assistant'; content: string; visuals?: GandeoBotVisualBlock[] }> };
+      setMessages(
+        (data.messages ?? []).map((item) => ({
+          role: item.role,
+          content: item.content,
+          ...(item.visuals && item.visuals.length > 0 ? { visuals: item.visuals } : {}),
+        })),
+      );
+    } catch {
+      // Keep current view if fetch fails.
+    }
+  };
+
+  const deleteConversation = async (conversationId: string) => {
+    if (!farmId) return;
+    setConversations((current) => current.filter((item) => item.id !== conversationId));
+    if (activeConversationId === conversationId) {
+      setActiveConversationId(null);
+      setMessages([]);
+      if (chatStorageKey) {
+        try { sessionStorage.removeItem(chatStorageKey); } catch { /* ignore */ }
+      }
+    }
+
+    if (historyStorageMode === 'local' || conversationId.startsWith('local-')) {
+      const store = readLocalConversationStore();
+      delete store[conversationId];
+      writeLocalConversationStore(store);
+      return;
+    }
+
+    try {
+      await fetch(`/api/ai/conversations/${encodeURIComponent(conversationId)}?farmId=${encodeURIComponent(farmId)}`, {
+        method: 'DELETE',
+      });
+    } catch {
+      // Non-fatal.
+    }
+  };
+
+  useEffect(() => {
+    if (!isWorkspace || !chatStorageKey) return;
+    let active = true;
+    hydratedStorageRef.current = false;
+    queueMicrotask(() => {
+      if (!active) return;
+      try {
+        const raw = sessionStorage.getItem(chatStorageKey);
+        if (raw) {
+          const parsed = JSON.parse(raw) as unknown;
+          if (Array.isArray(parsed)) {
+            const restored: Message[] = parsed
+              .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+              .map((item): Message | null => {
+                const role = item.role === 'user' || item.role === 'assistant' ? item.role : null;
+                const content = typeof item.content === 'string' ? item.content : '';
+                const visuals = parseGandeoBotVisualBlocks(item.visuals);
+                if (!role || (!content.trim() && visuals.length === 0)) return null;
+                return { role, content, visuals: visuals.length > 0 ? visuals : undefined };
+              })
+              .filter((item): item is Message => Boolean(item))
+              .slice(-30);
+            if (restored.length > 0) {
+              setMessages(restored);
+            }
+          }
+        }
+      } catch {
+        // Ignore unavailable or malformed browser session storage.
+      } finally {
+        hydratedStorageRef.current = true;
+      }
+    });
+    return () => { active = false; };
+  }, [isWorkspace, chatStorageKey]);
+
+  useEffect(() => {
+    if (!isWorkspace || !chatStorageKey || !hydratedStorageRef.current) return;
+    try {
+      const persistable = messages
+        .filter((m) => !m.isError && !m.actionDraft && (m.content.trim() || (m.visuals && m.visuals.length > 0)))
+        .slice(-30)
+        .map((m) => ({
+          role: m.role,
+          content: m.content,
+          ...(m.visuals && m.visuals.length > 0 ? { visuals: m.visuals } : {}),
+        }));
+      if (persistable.length === 0) {
+        sessionStorage.removeItem(chatStorageKey);
+      } else {
+        sessionStorage.setItem(chatStorageKey, JSON.stringify(persistable));
+      }
+    } catch {
+      // Ignore quota/storage errors.
+    }
+  }, [isWorkspace, chatStorageKey, messages]);
+
+  const stopGeneration = () => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+  };
+
+  const copyMessage = async (index: number, text: string) => {
+    if (!text.trim() || typeof navigator === 'undefined' || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedIndex(index);
+      window.setTimeout(() => {
+        setCopiedIndex((current) => (current === index ? null : current));
+      }, 1800);
+    } catch {
+      // Ignore clipboard permission denials.
+    }
+  };
   function handleVoiceBusyChange(busy: boolean) {
     if (busy) voiceInputBaseRef.current = input.trimEnd();
     setVoiceBusy(busy);
@@ -337,9 +870,28 @@ function FarmGandeoBotWidget({ farmId, locale, labels, initiallyOpen = false, pr
   function collapseChat() { setIsExpanded(false); requestAnimationFrame(() => expandButtonRef.current?.focus()); }
   const localInstallation = process.env.NEXT_PUBLIC_GANDEO_LOCAL === '1';
   const [provider, setProvider] = useState<string>(localInstallation ? 'codex' : 'gandeo');
+  const [isProviderMenuOpen, setIsProviderMenuOpen] = useState(false);
+  const providerMenuRef = useRef<HTMLDivElement>(null);
   const [apiKey, setApiKey] = useState('');
   const [consent, setConsent] = useState(false);
   const needsKey = !profile && provider !== 'gandeo' && (!consent || (provider !== 'codex' && !/^[!-~]{12,512}$/.test(apiKey)));
+  useEffect(() => {
+    if (!isProviderMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (providerMenuRef.current && !providerMenuRef.current.contains(event.target as Node)) {
+        setIsProviderMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsProviderMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isProviderMenuOpen]);
   function forgetKey() {
     setApiKey('');
     setConsent(false);
@@ -512,12 +1064,30 @@ function FarmGandeoBotWidget({ farmId, locale, labels, initiallyOpen = false, pr
   }, []);
 
   const isOnline = connected || profile?.provider === 'ollama' || profile?.provider === 'local';
-  const sendMessage = async () => {
-    if (needsKey || !input.trim() || !farmId || isLoading || voiceBusy || batchInFlightRef.current || confirmingDraftsRef.current.size) return;
+  const sendMessage = async (overrideText?: string) => {
+    const rawText = typeof overrideText === 'string' ? overrideText : input;
+    const filesToUpload = typeof overrideText === 'string' ? [] : attachments;
+    if (
+      needsKey
+      || (!rawText.trim() && filesToUpload.length === 0)
+      || !farmId
+      || isLoading
+      || voiceBusy
+      || batchInFlightRef.current
+      || confirmingDraftsRef.current.size
+    ) return;
 
-    const userMsg = input.trim();
-    setInput('');
-    const newMessages: Message[] = [...messages, { role: 'user', content: userMsg }];
+    const userMsg = rawText.trim();
+    const attachmentNames = filesToUpload.map((item) => item.file.name);
+    const displayUserMsg = userMsg
+      ? (attachmentNames.length > 0 ? `${userMsg}\n\n📎 ${attachmentNames.join(', ')}` : userMsg)
+      : `📎 ${attachmentNames.join(', ')}`;
+
+    if (typeof overrideText !== 'string') {
+      setInput('');
+      clearAttachments();
+    }
+    const newMessages: Message[] = [...messages, { role: 'user', content: displayUserMsg }];
     setMessages(newMessages);
 
     if (!isOnline) {
@@ -526,17 +1096,95 @@ function FarmGandeoBotWidget({ farmId, locale, labels, initiallyOpen = false, pr
     }
 
     setIsLoading(true);
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     try {
+      const uploadedDocs: UploadedDocRef[] = [];
+      const failedUploads: string[] = [];
+
+      if (filesToUpload.length > 0) {
+        const uploadResults = await Promise.all(
+          filesToUpload.map(async (item) => {
+            const fd = new FormData();
+            fd.append('farmId', farmId);
+            fd.append('locale', locale);
+            fd.append('file', item.file);
+            if (userMsg) fd.append('notes', userMsg.slice(0, 500));
+            const res = await fetch('/api/ai/upload-document', {
+              method: 'POST',
+              body: fd,
+              signal: controller.signal,
+            });
+            if (!res.ok) return { ok: false as const, filename: item.file.name };
+            const payload = (await res.json()) as { document?: UploadedDocRef };
+            if (!payload.document) return { ok: false as const, filename: item.file.name };
+            return { ok: true as const, document: payload.document };
+          }),
+        );
+
+        for (const result of uploadResults) {
+          if (result.ok) uploadedDocs.push(result.document);
+          else failedUploads.push(result.filename);
+        }
+
+        // If user only attached files without a question, respond immediately with the archived document cards.
+        if (!userMsg) {
+          const uploadSummary = uploadedDocs.length > 0
+            ? (locale === 'gl'
+                ? `${uploadedDocs.length === 1 ? 'Documento arquivado' : `${uploadedDocs.length} documentos arquivados`} de forma segura. Ábreo para revisalo e lanzalo ao lector de IA antes de confirmar ningún dato.${failedUploads.length > 0 ? ` Non se puido subir: ${failedUploads.join(', ')}.` : ''}`
+                : `${uploadedDocs.length === 1 ? 'Documento archivado' : `${uploadedDocs.length} documentos archivados`} de forma segura. Ábrelo para revisarlo y analizarlo con IA antes de confirmar ningún dato.${failedUploads.length > 0 ? ` No se pudo subir: ${failedUploads.join(', ')}.` : ''}`)
+            : (locale === 'gl'
+                ? `Non se puido subir ${failedUploads.join(', ')}. Comproba o formato (PDF, imaxe, Word ou Excel) e que non supere os 10 MB.`
+                : `No se pudo subir ${failedUploads.join(', ')}. Comprueba el formato (PDF, imagen, Word o Excel) y que no supere los 10 MB.`);
+
+          const nextMessages: Message[] = [
+            ...newMessages,
+            {
+              role: 'assistant',
+              content: uploadSummary,
+              uploadedDocuments: uploadedDocs.length > 0 ? uploadedDocs : undefined,
+              isError: uploadedDocs.length === 0,
+            },
+          ];
+          setMessages(nextMessages);
+          if (uploadedDocs.length > 0) {
+            void persistExchangeToHistory({
+              userContent: displayUserMsg,
+              assistantContent: uploadSummary,
+              assistantVisuals: [],
+              conversationId: activeConversationId,
+              nextMessages,
+            });
+          }
+          return;
+        }
+      }
+
+      const apiMessages = newMessages
+        .filter((message) => !message.isError && message.content.trim())
+        .slice(-30)
+        .map((m, idx, arr) => {
+          if (idx === arr.length - 1 && uploadedDocs.length > 0) {
+            const docSummary = uploadedDocs.map((doc) => `${doc.title} (ID: ${doc.id})`).join(', ');
+            return {
+              role: m.role,
+              content: `${userMsg}\n[Documentos recién archivados en esta explotación: ${docSummary}]`,
+            };
+          }
+          return { role: m.role, content: m.content };
+        });
+
       const res = await fetch('/api/ai/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           farmId,
           locale,
           revision: profile?.revision,
           personal: profile || provider === 'gandeo' ? undefined : { provider, key: apiKey, consent },
-          messages: newMessages.filter((message) => message.content.trim()).slice(-30).map(m => ({ role: m.role, content: m.content })),
+          messages: apiMessages,
         }),
       });
 
@@ -549,29 +1197,62 @@ function FarmGandeoBotWidget({ farmId, locale, labels, initiallyOpen = false, pr
           {
             role: 'assistant',
             content: getChatApiMessage(data, labels.errorMessage),
+            uploadedDocuments: uploadedDocs.length > 0 ? uploadedDocs : undefined,
+            isError: true,
+            retryPrompt: userMsg,
           },
         ]);
         return;
       }
 
-      const assistantContent = getChatApiMessage(data, labels.invalidResponse);
 
       const drafts = (Array.isArray(data.actionDrafts) ? data.actionDrafts : [data.actionDraft])
         .map(getActionDraftDisplay).filter((draft): draft is GandeoBotActionDraftDisplay => Boolean(draft?.id));
-      setMessages([
+      const visuals = parseGandeoBotVisualBlocks(data.visuals);
+      const rawAssistantText = typeof data.content === 'string' ? data.content.trim() : '';
+      const assistantContent = rawAssistantText
+        || (visuals.length > 0 || drafts.length > 0 || uploadedDocs.length > 0 ? '' : labels.invalidResponse);
+
+      const nextMessages: Message[] = [
         ...newMessages,
         ...(drafts.length ? drafts.map((actionDraft, index): Message => ({
-          role: 'assistant', content: index === 0 ? assistantContent : '',
-          actionDraft, actionDraftStatus: 'pending',
-        })) : [{ role: 'assistant' as const, content: assistantContent }]),
-      ]);
+          role: 'assistant',
+          content: index === 0 ? assistantContent : '',
+          visuals: index === 0 && visuals.length > 0 ? visuals : undefined,
+          uploadedDocuments: index === 0 && uploadedDocs.length > 0 ? uploadedDocs : undefined,
+          actionDraft,
+          actionDraftStatus: 'pending',
+        })) : [{
+          role: 'assistant' as const,
+          content: assistantContent,
+          visuals: visuals.length > 0 ? visuals : undefined,
+          uploadedDocuments: uploadedDocs.length > 0 ? uploadedDocs : undefined,
+        }]),
+      ];
+      setMessages(nextMessages);
+      void persistExchangeToHistory({
+        userContent: displayUserMsg,
+        assistantContent,
+        assistantVisuals: visuals,
+        conversationId: activeConversationId,
+        nextMessages,
+      });
     } catch (error: unknown) {
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        return;
+      }
       console.error(error);
       setMessages([
         ...newMessages,
-        { role: 'assistant', content: isOnline ? labels.errorMessage : labels.offlineMessage },
+        {
+          role: 'assistant',
+          content: isOnline ? labels.errorMessage : labels.offlineMessage,
+          isError: true,
+          retryPrompt: userMsg,
+        },
       ]);
     } finally {
+      abortControllerRef.current = null;
       setIsLoading(false);
     }
   };
@@ -639,143 +1320,351 @@ function FarmGandeoBotWidget({ farmId, locale, labels, initiallyOpen = false, pr
     }
   };
 
-
   if (!farmId) return null;
 
-  return (
-    <>
-      <div className="fixed bottom-[var(--dashboard-assistant-bottom)] right-8 z-[70] hidden md:block">
-        <button
-          data-dashboard-tour-target="gandino"
-          type="button"
-          aria-label={isOpen ? labels.closeLabel : labels.openLabel}
-          aria-expanded={isOpen}
-          aria-controls="gandeo-assistant-panel"
-          onClick={() => isOpen ? closeChat() : setIsOpen(true)}
-          className="flex h-16 w-16 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_8px_30px_rgb(0,0,0,0.2)] transition-transform hover:scale-105 active:scale-95"
-        >
-          {isOpen ? (
-            <X className="h-6 w-6" aria-hidden="true" />
-          ) : (
-            <GandinoIcon size={42} variant="on-primary" aria-hidden="true" />
-          )}
-        </button>
-      </div>
+  const isGl = locale === 'gl';
+  const hasConversation = isWorkspace ? messages.length > 0 : messages.length > 1;
+  const quickPrompts = isGl
+    ? [
+        {
+          title: 'Gráfica de pesos',
+          subtitle: 'Evolución real dun animal',
+          prompt: 'Fai unha gráfica coa evolución de pesos da vaca con máis pesadas rexistradas.',
+          icon: BarChart3,
+        },
+        {
+          title: 'Resumo económico',
+          subtitle: 'Ingresos, gastos e balance',
+          prompt: 'Amósame un resumo visual con indicadores de ingresos, gastos e balance deste mes.',
+          icon: Sparkles,
+        },
+        farmType === 'dairy_cattle'
+          ? {
+              title: 'Produción de leite',
+              subtitle: 'Evolución e alertas activas',
+              prompt: 'Amósame unha gráfica da produción recente de leite e un resumo das alertas activas.',
+              icon: BarChart3,
+            }
+          : {
+              title: 'Vacas preñadas e partos',
+              subtitle: 'Táboa de próximos partos',
+              prompt: 'Que vacas están preñadas agora mesmo e cales son os próximos partos previstos? Amósao nunha táboa.',
+              icon: Sparkles,
+            },
+        {
+          title: 'Rexistrar un dato',
+          subtitle: 'Pesada, parto, tratamento ou gasto',
+          prompt: 'Quero rexistrar unha pesada, un parto ou un tratamento. Que datos necesitas?',
+          icon: PlusCircle,
+        },
+      ]
+    : [
+        {
+          title: 'Gráfica de pesos',
+          subtitle: 'Evolución real de un animal',
+          prompt: 'Hazme una gráfica con la evolución de pesos de la vaca con más pesadas registradas.',
+          icon: BarChart3,
+        },
+        {
+          title: 'Resumen económico',
+          subtitle: 'Ingresos, gastos y balance',
+          prompt: 'Muéstrame un resumen visual con indicadores de ingresos, gastos y balance de este mes.',
+          icon: Sparkles,
+        },
+        farmType === 'dairy_cattle'
+          ? {
+              title: 'Producción de leche',
+              subtitle: 'Evolución y alertas activas',
+              prompt: 'Muéstrame una gráfica de la producción reciente de leche y un resumen de las alertas activas.',
+              icon: BarChart3,
+            }
+          : {
+              title: 'Vacas preñadas y partos',
+              subtitle: 'Tabla de próximos partos',
+              prompt: '¿Qué vacas están preñadas ahora mismo y cuáles son los próximos partos previstos? Muéstralo en una tabla.',
+              icon: Sparkles,
+            },
+        {
+          title: 'Registrar un dato',
+          subtitle: 'Pesada, parto, tratamiento o gasto',
+          prompt: 'Quiero registrar una pesada, un parto o un tratamiento. ¿Qué datos necesitas?',
+          icon: PlusCircle,
+        },
+      ];
 
-      <ModalPortal lockScroll={false}>
-      <LiquidReveal
-        visible={isOpen}
-        animateOnMount
-        motionPreset="spring"
-        className={isExpanded ? 'fixed inset-0 z-[90] bg-background p-0 md:p-4' : 'fixed bottom-[var(--dashboard-assistant-panel-bottom)] right-4 z-[70] md:right-8'}
-      >
-        <div
-          ref={panelFrameRef}
-          role={isExpanded ? 'dialog' : undefined}
-          aria-modal={isExpanded || undefined}
-          aria-labelledby={isExpanded ? 'gandeo-assistant-title' : undefined}
-          onKeyDown={handlePanelKeyDown}
-          data-expanded={isExpanded}
-          className={`gandeo-assistant-panel-frame relative ${isExpanded ? 'gandeo-assistant-panel-expanded' : ''}`}
-          style={!isExpanded && isDesktop && panelSize ? { width: panelSize.width, height: panelSize.height } : undefined}
-        >
-        <LiquidSurface id="gandeo-assistant-panel" className={`gandeo-chat-surface flex h-full min-h-0 w-full flex-col overflow-hidden border-border shadow-[0_8px_30px_rgb(0,0,0,0.12)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.4)] ${isExpanded ? 'rounded-none md:rounded-[2rem]' : 'rounded-[2rem]'}`}>
+  const resetConversation = () => {
+    stopGeneration();
+    setActiveConversationId(null);
+    setMessages(isWorkspace ? [] : [{ role: 'assistant', content: labels.greeting }]);
+    if (chatStorageKey) {
+      try { sessionStorage.removeItem(chatStorageKey); } catch { /* ignore */ }
+    }
+    setSelectedDrafts(new Set());
+    setBatchMessage(null);
+  };
+
+  const chatInner = (
+    <>
             {/* Header */}
-            <div className="flex shrink-0 items-center justify-between border-b border-border bg-muted/30 px-5 py-4 backdrop-blur-md md:px-6">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/20 text-primary md:h-11 md:w-11">
-                  <GandinoIcon size={28} aria-hidden="true" />
-                </div>
-                <h3 id="gandeo-assistant-title" className="font-bold md:text-lg">{labels.title}</h3>
+            <div className={`flex shrink-0 items-center justify-between gap-2 px-4 py-2.5 sm:px-5 ${isWorkspace ? 'border-b border-border/50 bg-background/80 backdrop-blur-md' : 'border-b border-border bg-muted/30 py-3 backdrop-blur-md sm:px-6 sm:py-4'}`}>
+              <div className="flex min-w-0 items-center gap-2.5">
+                {isWorkspace ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setIsSidebarOpen((open) => !open)}
+                      aria-label={isSidebarOpen ? (isGl ? 'Ocultar historial' : 'Ocultar historial') : (isGl ? 'Abrir historial de chats' : 'Abrir historial de chats')}
+                      title={isSidebarOpen ? (isGl ? 'Ocultar historial' : 'Ocultar historial') : (isGl ? 'Historial de chats' : 'Historial de chats')}
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                      <PanelLeft className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    {!isSidebarOpen ? (
+                      <button
+                        type="button"
+                        onClick={resetConversation}
+                        disabled={isLoading || isConfirmingBatch}
+                        aria-label={isGl ? 'Novo chat' : 'Nuevo chat'}
+                        title={isGl ? 'Novo chat' : 'Nuevo chat'}
+                        className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+                      >
+                        <SquarePen className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    ) : null}
+                    <div className="min-w-0">
+                      <h3 id="gandeo-assistant-title" className="truncate text-sm font-bold text-foreground sm:text-base">
+                        {farmName ? `${labels.title} · ${farmName}` : labels.title}
+                      </h3>
+                      {farmLocation ? (
+                        <p className="truncate text-[11px] text-muted-foreground">{farmLocation}</p>
+                      ) : null}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/20 text-primary md:h-11 md:w-11">
+                      <GandinoIcon size={28} aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 id="gandeo-assistant-title" className="truncate font-bold md:text-lg">
+                        {labels.title}
+                      </h3>
+                    </div>
+                  </>
+                )}
               </div>
-              <div className="flex items-center gap-1">
-              <button ref={expandButtonRef} type="button" aria-label={isExpanded ? labels.collapseLabel : labels.expandLabel} title={isExpanded ? labels.collapseLabel : labels.expandLabel} aria-expanded={isExpanded} onClick={() => isExpanded ? collapseChat() : setIsExpanded(true)} className="grid size-11 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground">
-                {isExpanded ? <Minimize2 className="size-4" aria-hidden="true" /> : <Maximize2 className="size-4" aria-hidden="true" />}
-              </button>
-              <button
-                type="button"
-                aria-label={labels.closeLabel}
-                onClick={closeChat}
-                className="grid h-11 w-11 place-items-center rounded-full hover:bg-muted"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {isWorkspace ? (
+                  <>
+                    {hasConversation ? (
+                      <button
+                        type="button"
+                        onClick={resetConversation}
+                        disabled={isLoading || isConfirmingBatch}
+                        title={isGl ? 'Nova conversa' : 'Nueva conversación'}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-background px-3 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span className="hidden sm:inline">{isGl ? 'Nova' : 'Nueva'}</span>
+                      </button>
+                    ) : null}
+                    {onSwitchToAdvanced ? (
+                      <button
+                        type="button"
+                        onClick={onSwitchToAdvanced}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-background px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted sm:hidden"
+                      >
+                        <LayoutDashboard className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{isGl ? 'Avanzado' : 'Avanzado'}</span>
+                      </button>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    <button ref={expandButtonRef} type="button" aria-label={isExpanded ? labels.collapseLabel : labels.expandLabel} title={isExpanded ? labels.collapseLabel : labels.expandLabel} aria-expanded={isExpanded} onClick={() => isExpanded ? collapseChat() : setIsExpanded(true)} className="grid size-11 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground">
+                      {isExpanded ? <Minimize2 className="size-4" aria-hidden="true" /> : <Maximize2 className="size-4" aria-hidden="true" />}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={labels.closeLabel}
+                      onClick={closeChat}
+                      className="grid h-11 w-11 place-items-center rounded-full hover:bg-muted"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </>
+                )}
               </div>
             </div>
 
-            {!profile && <fieldset disabled={isLoading} className="max-h-[36%] shrink-0 space-y-2 overflow-auto border-b border-border px-5 py-2 text-sm">
-              <label className="flex items-center justify-between gap-2">
-                IA {locale === 'gl' ? 'do chat' : 'del chat'}
-                <SearchableSelect disabled={isLoading} className="min-h-9 rounded-lg border border-border bg-background px-2"
-                  value={provider} onValueChange={(value) => { forgetKey(); setProvider(value); }}>
-                  {localInstallation ? <option value="codex">Codex - ChatGPT</option> : <option value="gandeo">Gandiño - Gandeo</option>}
-                  <option value="openai">OpenAI - API</option>
-                  <option value="anthropic">Claude - API</option>
-                  <option value="gemini">Gemini - API</option>
-                </SearchableSelect>
-              </label>
-              {provider !== 'gandeo' && <>
-                {provider !== 'codex' && <a className="underline" target="_blank" rel="noopener noreferrer" href={provider==='openai'?'https://platform.openai.com/api-keys':provider==='anthropic'?'https://console.anthropic.com/settings/keys':'https://aistudio.google.com/apikey'}>Obtener clave del proveedor</a>}
-                {provider !== 'codex' && <input type="password" autoComplete="off" spellCheck={false} maxLength={512}
-                  aria-label="Clave API" placeholder="Clave API" value={apiKey}
-                  className="min-h-10 w-full rounded-lg border border-border bg-background px-3"
-                  onChange={(event) => { setApiKey(event.target.value.trim()); setConsent(false); }} />}
-                <label className="flex items-start gap-2 text-xs leading-5">
-                  <input type="checkbox" className="mt-1" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-                  {provider === 'codex' ? (locale === 'gl'
-                    ? 'Autorizo enviar o historial e o contexto da explotación a OpenAI coa miña sesión de Codex CLI.'
-                    : 'Autorizo enviar el historial y el contexto de la explotación a OpenAI con mi sesión de Codex CLI.') : locale === 'gl'
-                    ? 'Autorizo enviar o historial e datos da explotación ao provedor. A API pode ter custo. A clave pasa por Gandeo e bórrase ao pechar o chat.'
-                    : 'Autorizo enviar el historial y datos de la explotación al proveedor. La API puede tener coste. La clave pasa por Gandeo y se borra al cerrar el chat.'}
-                </label>
-              </>}
-            </fieldset>}
-
             {/* Messages */}
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 md:p-6">
-              {selectedDrafts.size > 0 ? <div className="rounded-xl border border-primary/30 bg-primary/5 p-3">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
+              {isWorkspace && !hasConversation ? (
+                <div className="mx-auto flex max-w-3xl flex-col items-center py-4 text-center sm:py-8">
+                  <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-primary/15 text-primary shadow-sm">
+                    <GandinoIcon size={40} aria-hidden="true" />
+                  </div>
+                  <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
+                    {isGl ? 'En que che axudo hoxe coa túa gandería?' : '¿En qué te ayudo hoy con tu ganadería?'}
+                  </h1>
+                  <p className="mt-2 max-w-xl text-sm text-muted-foreground sm:text-base">
+                    {isGl
+                      ? 'Pídeme gráficas, táboas, resumos ou dítame calquera parto, pesada, tratamento ou gasto. Sempre revisarás antes de gardar.'
+                      : 'Pídeme gráficas, tablas, resúmenes o díctame cualquier parto, pesada, tratamiento o gasto. Siempre revisarás antes de guardar.'}
+                  </p>
+                  <div className="mt-6 grid w-full grid-cols-1 gap-2.5 text-left sm:grid-cols-2">
+                    {quickPrompts.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.title}
+                          type="button"
+                          disabled={isLoading || needsKey || !isOnline}
+                          onClick={() => void sendMessage(item.prompt)}
+                          className="group flex items-start gap-3 rounded-2xl border border-border bg-background/80 p-3.5 text-left transition-all hover:border-primary/45 hover:bg-primary/5 disabled:opacity-50"
+                        >
+                          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                            <Icon className="h-4 w-4" aria-hidden="true" />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block text-sm font-semibold text-foreground">{item.title}</span>
+                            <span className="mt-0.5 block text-xs text-muted-foreground">{item.subtitle}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+              {selectedDrafts.size > 0 ? <div className="mx-auto max-w-3xl rounded-xl border border-primary/30 bg-primary/5 p-3">
                 <button type="button" onClick={() => void confirmSelectedDrafts()} disabled={isConfirmingBatch} className="min-h-11 rounded-xl bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{isConfirmingBatch ? labels.actions.saving : `${labels.actions.confirmSelected} (${selectedDrafts.size})`}</button>
               </div> : null}
-              {batchMessage ? <p role="status" className="text-sm text-muted-foreground">{batchMessage}</p> : null}
+              {batchMessage ? <p role="status" className="mx-auto max-w-3xl text-sm text-muted-foreground">{batchMessage}</p> : null}
               {messages.map((m, i) => (
                 <div
                   key={i}
                   className={`mx-auto w-full max-w-3xl flex flex-col gap-2 ${m.role === 'user' ? 'items-end' : 'items-start'}`}
                 >
-                  {m.content ? <div
-                    className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed md:text-[15px] ${
-                      m.role === 'user'
-                        ? 'bg-primary text-primary-foreground rounded-tr-sm whitespace-pre-wrap'
-                        : 'bg-muted/50 text-foreground border border-border rounded-tl-sm'
-                    }`}
-                  >
-                    {m.role === 'user' ? (
-                      m.content
-                    ) : (
-                      <ReactMarkdown
-                        components={{
-                          a: ({ href, ...props }) => {
-                            let finalHref = href;
-                            if (finalHref?.startsWith('/')) {
-                              const stripped = stripLocaleFromPathname(finalHref);
-                              finalHref = localizePath(locale as Locale, stripped);
-                              return (
-                                <Link {...props} href={finalHref} className="text-primary font-semibold underline underline-offset-2 hover:opacity-80" />
-                              );
-                            }
-                            return (
-                              <a {...props} href={finalHref} target="_blank" rel="noopener noreferrer" className="text-primary font-semibold underline underline-offset-2 hover:opacity-80" />
-                            );
-                          },
-                          p: ({ ...props }) => <p {...props} className="mb-2 last:mb-0" />,
-                          ul: ({ ...props }) => <ul {...props} className="list-disc pl-4 mb-2 last:mb-0" />,
-                          li: ({ ...props }) => <li {...props} className="mb-1 last:mb-0" />,
-                        }}
-                      >
+                  {m.role === 'user' ? (
+                    m.content ? (
+                      <div className="max-w-[82%] rounded-3xl rounded-tr-md bg-primary px-4 py-2.5 text-sm leading-relaxed text-primary-foreground whitespace-pre-wrap md:text-[15px]">
                         {m.content}
-                      </ReactMarkdown>
-                    )}
-                  </div> : null}
+                      </div>
+                    ) : null
+                  ) : (
+                    <div className={`w-full ${isWorkspace ? 'flex items-start gap-3' : 'flex flex-col gap-2'}`}>
+                      {isWorkspace ? (
+                        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-primary/10 text-primary">
+                          <GandinoIcon size={20} aria-hidden="true" />
+                        </div>
+                      ) : null}
+                      <div className="min-w-0 flex-1 space-y-2.5">
+                        {m.content ? (
+                          <div
+                            className={
+                              isWorkspace
+                                ? `text-sm leading-7 text-foreground md:text-[15px] ${m.isError ? 'rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-destructive' : ''}`
+                                : `max-w-[90%] rounded-2xl rounded-tl-sm border px-4 py-2.5 text-sm leading-relaxed md:text-[15px] ${m.isError ? 'border-destructive/30 bg-destructive/5 text-destructive' : 'border-border bg-muted/50 text-foreground'}`
+                            }
+                          >
+                            <ReactMarkdown
+                              components={{
+                                a: ({ href, ...props }) => {
+                                  let finalHref = href;
+                                  if (finalHref?.startsWith('/')) {
+                                    const stripped = stripLocaleFromPathname(finalHref);
+                                    finalHref = localizePath(locale as Locale, stripped);
+                                    return (
+                                      <Link {...props} href={finalHref} className="font-semibold text-primary underline underline-offset-2 hover:opacity-80" />
+                                    );
+                                  }
+                                  return (
+                                    <a {...props} href={finalHref} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary underline underline-offset-2 hover:opacity-80" />
+                                  );
+                                },
+                                p: ({ ...props }) => <p {...props} className="mb-2.5 last:mb-0" />,
+                                ul: ({ ...props }) => <ul {...props} className="mb-2.5 list-disc space-y-1 pl-5 last:mb-0" />,
+                                ol: ({ ...props }) => <ol {...props} className="mb-2.5 list-decimal space-y-1 pl-5 last:mb-0" />,
+                                li: ({ ...props }) => <li {...props} className="leading-relaxed" />,
+                                strong: ({ ...props }) => <strong {...props} className="font-semibold text-foreground" />,
+                                code: ({ ...props }) => <code {...props} className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.88em] text-foreground" />,
+                                blockquote: ({ ...props }) => <blockquote {...props} className="my-2 border-l-2 border-primary/40 pl-3 text-muted-foreground" />,
+                              }}
+                            >
+                              {m.content}
+                            </ReactMarkdown>
+                          </div>
+                        ) : null}
+                        {m.visuals && m.visuals.length > 0 ? (
+                          <div className="w-full min-w-0">
+                            <GandeoBotVisuals visuals={m.visuals} locale={locale} compact={!isExpanded && !isWorkspace} />
+                          </div>
+                        ) : null}
+                        {m.uploadedDocuments && m.uploadedDocuments.length > 0 ? (
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            {m.uploadedDocuments.map((doc) => (
+                              <Link
+                                key={doc.id}
+                                href={doc.href}
+                                className="group flex items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-3.5 py-2.5 text-xs transition-colors hover:border-primary/50 hover:bg-primary/10"
+                              >
+                                <span className="flex min-w-0 items-center gap-2.5">
+                                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+                                    <FileText className="h-4 w-4" aria-hidden="true" />
+                                  </span>
+                                  <span className="min-w-0">
+                                    <span className="block truncate font-semibold text-foreground">{doc.title}</span>
+                                    <span className="block truncate text-[11px] text-muted-foreground">
+                                      {isGl ? 'Revisar e analizar con IA' : 'Revisar y analizar con IA'}
+                                    </span>
+                                  </span>
+                                </span>
+                                <ArrowUpRight className="h-4 w-4 shrink-0 text-primary transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden="true" />
+                              </Link>
+                            ))}
+                          </div>
+                        ) : null}
+                        {(m.content && !m.isError) || m.isError ? (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            {m.content && !m.isError ? (
+                              <button
+                                type="button"
+                                onClick={() => void copyMessage(i, m.content)}
+                                className="inline-flex min-h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                              >
+                                {copiedIndex === i ? (
+                                  <>
+                                    <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                                    <span>{isGl ? 'Copiado' : 'Copiado'}</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>{isGl ? 'Copiar' : 'Copiar'}</span>
+                                  </>
+                                )}
+                              </button>
+                            ) : null}
+                            {m.isError && m.retryPrompt ? (
+                              <button
+                                type="button"
+                                disabled={isLoading}
+                                onClick={() => {
+                                  const promptToRetry = m.retryPrompt!;
+                                  setMessages((current) => current.filter((_, idx) => idx !== i && idx !== i - 1));
+                                  void sendMessage(promptToRetry);
+                                }}
+                                className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-border bg-background px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+                              >
+                                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>{isGl ? 'Tentar de novo' : 'Reintentar'}</span>
+                              </button>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  )}
                   {m.actionDraft ? (
                     <div className="w-full rounded-2xl border border-primary/25 bg-primary/5 p-3 text-sm">
                       {m.actionDraft.id && m.actionDraftStatus === 'pending' ? <label className="mb-3 flex min-h-10 items-center gap-2 text-xs font-semibold">
@@ -1034,51 +1923,390 @@ function FarmGandeoBotWidget({ farmId, locale, labels, initiallyOpen = false, pr
             </div>
 
             {/* Input */}
-            <div className="shrink-0 border-t border-border p-4 md:px-6 md:py-5">
+            <div className={`shrink-0 ${isWorkspace ? 'bg-gradient-to-t from-background via-background/95 to-transparent px-3 pb-3 pt-2 sm:px-6 sm:pb-4' : 'border-t border-border p-3 sm:px-6 sm:py-4'}`}>
               {!isOnline ? (
-                <p role="status" aria-live="polite" className="mb-3 rounded-xl border border-primary/25 bg-primary/10 px-3 py-2 text-xs font-medium text-primary">
+                <p role="status" aria-live="polite" className="mx-auto mb-3 max-w-3xl rounded-xl border border-primary/25 bg-primary/10 px-3 py-2 text-xs font-medium text-primary">
                   {labels.offlineMessage}
                 </p>
               ) : null}
+              {!profile && provider !== 'gandeo' ? (
+                <fieldset disabled={isLoading} className="mx-auto mb-3 max-w-3xl space-y-2 rounded-2xl border border-border bg-muted/40 p-3 text-xs">
+                  {provider !== 'codex' ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-foreground">
+                        {provider === 'openai' ? 'OpenAI API' : provider === 'anthropic' ? 'Claude API' : 'Gemini API'}
+                      </span>
+                      <a
+                        className="font-semibold text-primary underline"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        href={provider === 'openai' ? 'https://platform.openai.com/api-keys' : provider === 'anthropic' ? 'https://console.anthropic.com/settings/keys' : 'https://aistudio.google.com/apikey'}
+                      >
+                        {isGl ? 'Obter clave do provedor' : 'Obtener clave del proveedor'}
+                      </a>
+                    </div>
+                  ) : null}
+                  {provider !== 'codex' ? (
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      spellCheck={false}
+                      maxLength={512}
+                      aria-label="Clave API"
+                      placeholder="Clave API"
+                      value={apiKey}
+                      className="min-h-10 w-full rounded-xl border border-border bg-background px-3 text-sm"
+                      onChange={(event) => { setApiKey(event.target.value.trim()); setConsent(false); }}
+                    />
+                  ) : null}
+                  <label className="flex items-start gap-2 leading-5 text-muted-foreground">
+                    <input type="checkbox" className="mt-1 shrink-0 accent-primary" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+                    <span>
+                      {provider === 'codex' ? (isGl
+                        ? 'Autorizo enviar o historial e o contexto da explotación a OpenAI coa miña sesión de Codex CLI.'
+                        : 'Autorizo enviar el historial y el contexto de la explotación a OpenAI con mi sesión de Codex CLI.') : isGl
+                        ? 'Autorizo enviar o historial e datos da explotación ao provedor. A API pode ter custo. A clave pasa por Gandeo e bórrase ao pechar o chat.'
+                        : 'Autorizo enviar el historial y datos de la explotación al proveedor. La API puede tener coste. La clave pasa por Gandeo y se borra al cerrar el chat.'}
+                    </span>
+                  </label>
+                </fieldset>
+              ) : null}
+              {attachmentError ? (
+                <p role="alert" className="mx-auto mb-2 max-w-3xl rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs font-medium text-destructive">
+                  {attachmentError}
+                </p>
+              ) : null}
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept={ACCEPTED_CHAT_FILES}
+                className="sr-only"
+                onChange={(event) => {
+                  if (event.target.files?.length) addFilesToAttachments(event.target.files);
+                  event.target.value = '';
+                }}
+              />
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="sr-only"
+                onChange={(event) => {
+                  if (event.target.files?.length) addFilesToAttachments(event.target.files);
+                  event.target.value = '';
+                }}
+              />
               <form
                 data-action-feedback="off"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  sendMessage();
+                  void sendMessage();
                 }}
-                className="gandeo-assistant-composer relative mx-auto flex max-w-3xl items-end gap-1 rounded-3xl border border-input bg-background p-2 shadow-sm focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/10"
+                className={`gandeo-assistant-composer relative mx-auto flex max-w-3xl flex-col rounded-3xl border bg-background px-3 pb-2 pt-2 shadow-sm transition-all duration-200 ${
+                  isDraggingFiles
+                    ? 'border-dashed border-primary bg-primary/[0.06] ring-4 ring-primary/15'
+                    : 'border-input focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/10'
+                }`}
               >
+                {isDraggingFiles ? (
+                  <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-1.5 rounded-3xl border-2 border-dashed border-primary/70 bg-background/85 backdrop-blur-sm">
+                    <Paperclip className="h-5 w-5 text-primary" aria-hidden="true" />
+                    <p className="text-sm font-semibold text-primary">
+                      {isGl ? 'Solta os arquivos aquí' : 'Suelta los archivos aquí'}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {isGl ? 'Facturas, guías, PDF, fotos ou Excel (máx. 10 MB)' : 'Facturas, guías, PDF, fotos o Excel (máx. 10 MB)'}
+                    </p>
+                  </div>
+                ) : null}
+                {attachments.length > 0 ? (
+                  <div className="mb-2 flex flex-wrap gap-2 px-1 pt-1">
+                    {attachments.map((item) => (
+                      <div
+                        key={item.id}
+                        className="group relative flex max-w-[220px] items-center gap-2 rounded-2xl border border-border bg-muted/45 py-1.5 pl-2 pr-7 text-xs"
+                      >
+                        {item.previewUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={item.previewUrl}
+                            alt={item.file.name}
+                            className="h-8 w-8 shrink-0 rounded-lg object-cover"
+                          />
+                        ) : (
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                            <FileText className="h-4 w-4" aria-hidden="true" />
+                          </span>
+                        )}
+                        <span className="min-w-0">
+                          <span className="block truncate font-semibold text-foreground">{item.file.name}</span>
+                          <span className="block text-[10px] text-muted-foreground">{formatAttachmentBytes(item.file.size)}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removeAttachment(item.id)}
+                          aria-label={isGl ? `Quitar ${item.file.name}` : `Quitar ${item.file.name}`}
+                          className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        >
+                          <X className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
                 <textarea
                   ref={inputRef}
                   rows={1}
                   aria-label={labels.placeholder}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
+                  onPaste={handleComposerPaste}
                   onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void sendMessage(); } }}
                   placeholder={labels.placeholder}
-                  className="min-h-11 min-w-0 flex-1 resize-none bg-transparent px-3 py-2.5 text-sm leading-6 outline-none md:text-[15px]"
+                  className="min-h-10 w-full resize-none bg-transparent px-2 py-1.5 text-sm leading-6 outline-none md:text-[15px]"
                   disabled={isLoading || voiceBusy || isConfirmingBatch || !isOnline}
                 />
-                {farmId ? <GandinoVoiceCapture farmId={farmId} locale={locale} labels={labels.voice} disabled={isLoading || isConfirmingBatch || !isOnline} onBusyChange={handleVoiceBusyChange} onTranscription={(text) => setInput(voiceInputBaseRef.current ? `${voiceInputBaseRef.current} ${text}` : text)} /> : null}
-                <button
-                  type="submit"
-                  aria-label={labels.sendLabel}
-                  disabled={needsKey || !input.trim() || isLoading || voiceBusy || isConfirmingBatch || !isOnline}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
-                >
-                  <Send className="h-4 w-4" />
-                </button>
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <div ref={attachMenuRef} className="relative">
+                    <button
+                      type="button"
+                      disabled={isLoading || isConfirmingBatch || !isOnline}
+                      aria-haspopup="menu"
+                      aria-expanded={isAttachMenuOpen}
+                      aria-label={isGl ? 'Anexar documento ou foto' : 'Adjuntar documento o foto'}
+                      title={isGl ? 'Subir documento ou foto' : 'Subir documento o foto'}
+                      onClick={() => setIsAttachMenuOpen((open) => !open)}
+                      className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+                    >
+                      <Plus className={`h-5 w-5 transition-transform duration-150 ${isAttachMenuOpen ? 'rotate-45 text-primary' : ''}`} aria-hidden="true" />
+                    </button>
+                    {isAttachMenuOpen ? (
+                      <div
+                        role="menu"
+                        aria-label={isGl ? 'Anexar arquivos' : 'Adjuntar archivos'}
+                        className="absolute bottom-full left-0 z-30 mb-2 w-60 rounded-2xl border border-border bg-card p-1.5 shadow-xl"
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setIsAttachMenuOpen(false);
+                            fileInputRef.current?.click();
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-foreground transition-colors hover:bg-muted"
+                        >
+                          <Paperclip className="h-4 w-4 text-primary" aria-hidden="true" />
+                          <span>{isGl ? 'Subir arquivo (PDF, foto, Excel…)' : 'Subir archivo (PDF, foto, Excel…)'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setIsAttachMenuOpen(false);
+                            cameraInputRef.current?.click();
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-foreground transition-colors hover:bg-muted"
+                        >
+                          <Camera className="h-4 w-4 text-primary" aria-hidden="true" />
+                          <span>{isGl ? 'Facer foto coa cámara' : 'Hacer foto con cámara'}</span>
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <div ref={providerMenuRef} className="relative">
+                    {profile ? (
+                      <span className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-border/70 bg-muted/50 px-2.5 text-xs font-medium text-muted-foreground">
+                        <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                        <span className="max-w-[140px] truncate">{profile.model || profile.provider}</span>
+                      </span>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          disabled={isLoading}
+                          aria-haspopup="listbox"
+                          aria-expanded={isProviderMenuOpen}
+                          aria-label={isGl ? 'Seleccionar IA do chat' : 'Seleccionar IA del chat'}
+                          onClick={() => setIsProviderMenuOpen((open) => !open)}
+                          className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-border/80 bg-muted/45 px-2.5 py-1 text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+                        >
+                          <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                          <span>
+                            {provider === 'gandeo' ? 'Gandiño'
+                              : provider === 'codex' ? 'Codex'
+                                : provider === 'openai' ? 'OpenAI'
+                                  : provider === 'anthropic' ? 'Claude'
+                                    : 'Gemini'}
+                          </span>
+                          <ChevronDown className={`h-3.5 w-3.5 text-muted-foreground transition-transform ${isProviderMenuOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+                        </button>
+                        {isProviderMenuOpen ? (
+                          <div
+                            role="listbox"
+                            aria-label={isGl ? 'Modelos de IA' : 'Modelos de IA'}
+                            className="absolute bottom-full right-0 z-30 mb-2 w-60 rounded-2xl border border-border bg-card p-1.5 shadow-xl"
+                          >
+                            {(localInstallation
+                              ? [
+                                  { id: 'codex', label: 'Codex · ChatGPT', desc: isGl ? 'Sesión local de Codex CLI' : 'Sesión local de Codex CLI' },
+                                  { id: 'openai', label: 'OpenAI · API', desc: isGl ? 'Coa túa propia clave API' : 'Con tu propia clave API' },
+                                  { id: 'anthropic', label: 'Claude · API', desc: isGl ? 'Coa túa propia clave API' : 'Con tu propia clave API' },
+                                  { id: 'gemini', label: 'Gemini · API', desc: isGl ? 'Coa túa propia clave API' : 'Con tu propia clave API' },
+                                ]
+                              : [
+                                  { id: 'gandeo', label: 'Gandiño · Gandeo Cloud', desc: isGl ? 'IA integrada da túa subscrición' : 'IA integrada de tu suscripción' },
+                                ]
+                            ).map((option) => {
+                              const selected = provider === option.id;
+                              return (
+                                <button
+                                  key={option.id}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={selected}
+                                  onClick={() => {
+                                    if (!selected) {
+                                      forgetKey();
+                                      setProvider(option.id);
+                                    }
+                                    setIsProviderMenuOpen(false);
+                                  }}
+                                  className={`flex w-full items-start justify-between gap-2 rounded-xl px-3 py-2 text-left transition-colors ${selected ? 'bg-primary/10 text-primary' : 'text-foreground hover:bg-muted'}`}
+                                >
+                                  <span className="min-w-0">
+                                    <span className="block text-xs font-semibold">{option.label}</span>
+                                    <span className="block text-[11px] text-muted-foreground">{option.desc}</span>
+                                  </span>
+                                  {selected ? <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : null}
+                                </button>
+                              );
+                            })}
+                            {!localInstallation ? (
+                              <p className="mt-1 border-t border-border/70 px-3 pt-2 pb-1 text-[11px] leading-4 text-muted-foreground">
+                                {isGl
+                                  ? 'Modelos locais (Ollama, LM Studio) e APIs propias dispoñibles en Gandeo Local.'
+                                  : 'Modelos locales (Ollama, LM Studio) y APIs propias disponibles en Gandeo Local.'}
+                              </p>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </>
+                    )}
+                    </div>
+                    {farmId ? <GandinoVoiceCapture farmId={farmId} locale={locale} labels={labels.voice} disabled={isLoading || isConfirmingBatch || !isOnline} onBusyChange={handleVoiceBusyChange} onTranscription={(text) => setInput(voiceInputBaseRef.current ? `${voiceInputBaseRef.current} ${text}` : text)} /> : null}
+                    {isLoading ? (
+                      <button
+                        type="button"
+                        onClick={stopGeneration}
+                        aria-label={isGl ? 'Deter resposta' : 'Detener respuesta'}
+                        title={isGl ? 'Deter resposta' : 'Detener respuesta'}
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-foreground transition-colors hover:bg-muted/80"
+                      >
+                        <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                      </button>
+                    ) : (
+                      <button
+                        type="submit"
+                        aria-label={labels.sendLabel}
+                        disabled={needsKey || (!input.trim() && attachments.length === 0) || voiceBusy || isConfirmingBatch || !isOnline}
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+                      >
+                        <Send className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
               </form>
             </div>
-        </LiquidSurface>
-        {!isExpanded ? <>
-        <button type="button" className="gandeo-assistant-resize-handle gandeo-assistant-resize-handle--top" aria-label={labels.resizeHeightLabel} title={labels.resizeHeightLabel} onPointerDown={(event) => startPanelResize('top', event)} onKeyDown={(event) => resizePanelWithKeyboard('top', event)} />
-        <button type="button" className="gandeo-assistant-resize-handle gandeo-assistant-resize-handle--left" aria-label={labels.resizeWidthLabel} title={labels.resizeWidthLabel} onPointerDown={(event) => startPanelResize('left', event)} onKeyDown={(event) => resizePanelWithKeyboard('left', event)} />
-        <button type="button" className="gandeo-assistant-resize-handle gandeo-assistant-resize-handle--corner" aria-label={labels.resizeLabel} title={labels.resizeLabel} onPointerDown={(event) => startPanelResize('corner', event)} onKeyDown={(event) => resizePanelWithKeyboard('corner', event)}><Grip className="h-4 w-4" aria-hidden="true" /></button>
-        </> : null}
-        </div>
-      </LiquidReveal>
-      </ModalPortal>
+    </>
+  );
+
+  return (
+    <>
+      {isWorkspace ? (
+        <main
+          onDragEnter={handleWorkspaceDragEnter}
+          onDragOver={handleWorkspaceDragOver}
+          onDragLeave={handleWorkspaceDragLeave}
+          onDrop={handleWorkspaceDrop}
+          className="flex h-[calc(100dvh-var(--dashboard-header-height))] w-full overflow-hidden bg-background"
+        >
+          <GandinoChatSidebar
+            conversations={conversations}
+            activeConversationId={activeConversationId}
+            loading={conversationsLoading}
+            isOpen={isSidebarOpen}
+            isGl={isGl}
+            onNewChat={() => {
+              resetConversation();
+              if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                setIsSidebarOpen(false);
+              }
+            }}
+            onSelectConversation={(id) => void selectConversation(id)}
+            onDeleteConversation={(id) => void deleteConversation(id)}
+            onClose={() => setIsSidebarOpen(false)}
+          />
+          <div
+            id="gandeo-assistant-panel"
+            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
+          >
+            {chatInner}
+          </div>
+        </main>
+      ) : (
+        <>
+          <div className="fixed bottom-[var(--dashboard-assistant-bottom)] right-8 z-[70] hidden md:block">
+            <button
+              data-dashboard-tour-target="gandino"
+              type="button"
+              aria-label={isOpen ? labels.closeLabel : labels.openLabel}
+              aria-expanded={isOpen}
+              aria-controls="gandeo-assistant-panel"
+              onClick={() => isOpen ? closeChat() : setIsOpen(true)}
+              className="flex h-16 w-16 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_8px_30px_rgb(0,0,0,0.2)] transition-transform hover:scale-105 active:scale-95"
+            >
+              {isOpen ? (
+                <X className="h-6 w-6" aria-hidden="true" />
+              ) : (
+                <GandinoIcon size={42} variant="on-primary" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+
+          <ModalPortal lockScroll={false}>
+          <LiquidReveal
+            visible={isOpen}
+            animateOnMount
+            motionPreset="spring"
+            className={isExpanded ? 'fixed inset-0 z-[90] bg-background p-0 md:p-4' : 'fixed bottom-[var(--dashboard-assistant-panel-bottom)] right-4 z-[70] md:right-8'}
+          >
+            <div
+              ref={panelFrameRef}
+              role={isExpanded ? 'dialog' : undefined}
+              aria-modal={isExpanded || undefined}
+              aria-labelledby={isExpanded ? 'gandeo-assistant-title' : undefined}
+              onKeyDown={handlePanelKeyDown}
+              data-expanded={isExpanded}
+              className={`gandeo-assistant-panel-frame relative ${isExpanded ? 'gandeo-assistant-panel-expanded' : ''}`}
+              style={!isExpanded && isDesktop && panelSize ? { width: panelSize.width, height: panelSize.height } : undefined}
+            >
+            <LiquidSurface id="gandeo-assistant-panel" className={`gandeo-chat-surface flex h-full min-h-0 w-full flex-col overflow-hidden border-border shadow-[0_8px_30px_rgb(0,0,0,0.12)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.4)] ${isExpanded ? 'rounded-none md:rounded-[2rem]' : 'rounded-[2rem]'}`}>
+              {chatInner}
+            </LiquidSurface>
+            {!isExpanded ? <>
+            <button type="button" className="gandeo-assistant-resize-handle gandeo-assistant-resize-handle--top" aria-label={labels.resizeHeightLabel} title={labels.resizeHeightLabel} onPointerDown={(event) => startPanelResize('top', event)} onKeyDown={(event) => resizePanelWithKeyboard('top', event)} />
+            <button type="button" className="gandeo-assistant-resize-handle gandeo-assistant-resize-handle--left" aria-label={labels.resizeWidthLabel} title={labels.resizeWidthLabel} onPointerDown={(event) => startPanelResize('left', event)} onKeyDown={(event) => resizePanelWithKeyboard('left', event)} />
+            <button type="button" className="gandeo-assistant-resize-handle gandeo-assistant-resize-handle--corner" aria-label={labels.resizeLabel} title={labels.resizeLabel} onPointerDown={(event) => startPanelResize('corner', event)} onKeyDown={(event) => resizePanelWithKeyboard('corner', event)}><Grip className="h-4 w-4" aria-hidden="true" /></button>
+            </> : null}
+            </div>
+          </LiquidReveal>
+          </ModalPortal>
+        </>
+      )}
 
     </>
   );

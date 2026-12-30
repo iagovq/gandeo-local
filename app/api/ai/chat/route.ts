@@ -11,6 +11,7 @@ import { enforceRateLimit, getClientIp } from '@/lib/rate-limit/rate-limit.servi
 import { buildGandeoBotSystemPrompt } from '@/lib/ai/gandeo-bot-prompt';
 import { formatProfessionalBotResponse } from '@/lib/ai/gandeo-bot-response';
 import { extractGandeoBotActionDraft } from '@/lib/ai/gandeo-bot-actions';
+import { extractGandeoBotVisuals } from '@/lib/ai/gandeo-bot-visuals';
 import { getPendingGandeoDrafts, prepareGandeoDraftBatch } from '@/lib/domain/gandeo/persisted-draft.service';
 import { getFarmCapabilities } from '@/lib/domain/farms/farm-permissions';
 
@@ -243,7 +244,7 @@ export async function POST(req: Request) {
     if (process.env.GANDEO_LOCAL === '1' && (!personal || req.headers.get('origin') !== (process.env.GANDEO_DESKTOP_TOKEN ? 'http://127.0.0.1:3267' : 'http://127.0.0.1:3167'))) {
       return NextResponse.json({error:'Local provider and consent required'}, {status:400});
     }
-    if (!personal) return NextResponse.json({error:'Local provider required'}, {status:400});
+    if (!personal) return NextResponse.json({ error: 'Invalid connection' }, { status: 400 });
 
     const productionSettings = await getFarmProductionSettings(farm.id, farm.farmType);
     const navigationPrompt = buildGandeoBotNavigationPrompt(userLocale, farm.id, {
@@ -284,9 +285,10 @@ export async function POST(req: Request) {
     }
 
     const rawResponse = filterThinkingTags(responseText);
+    const extractedVisuals = extractGandeoBotVisuals(rawResponse);
     const extractedDraft = allowDraftActions
-      ? extractGandeoBotActionDraft(rawResponse)
-      : { content: rawResponse, rawDraft: null, invalid: false };
+      ? extractGandeoBotActionDraft(extractedVisuals.content)
+      : { content: extractedVisuals.content, rawDraft: null, invalid: false };
     let actionDrafts;
     let responseContent = extractedDraft.content;
 
@@ -309,6 +311,7 @@ export async function POST(req: Request) {
     return NextResponse.json({
       role: 'assistant',
       content: parsedResponse.content,
+      visuals: extractedVisuals.visuals.length > 0 ? extractedVisuals.visuals : undefined,
       supportRequired,
       supportReason: supportRequired ? lastUserMessage?.content.slice(0, 500) : undefined,
       actionDraft: actionDrafts?.[0],
