@@ -67,9 +67,9 @@ En **Resumen** puedes ver qué documentos quedan por revisar, si hay una revisi�
 
 </details>
 
-## Gandiño - Tu asistente opcional
+## Gandiño - Tu asistente opcional con voz offline y gráficas
 
-Puedes llevar la explotación sin activar la IA. Si quieres usarla, abre **Configuración - Preferencias - Gandiño**. La conexión se guarda por explotación y puedes desconectarla desde ese mismo apartado.
+Puedes trabajar siempre a mano en **Modo avanzado** o activar **Modo Gandiño** a pantalla completa, con historial de conversaciones por explotación, **gráficas interactivas en el chat** y **dictado por voz 100 % offline en tiempo real** mediante **TinyASR WASM** (~34 MB en el propio equipo, sin enviar audios a servidores externos). Si quieres activar la IA, abre **Configuración - Preferencias - Gandiño**. La conexión se guarda por explotación y puedes desconectarla desde ese mismo apartado.
 
 | Si ya tienes… | Elige… |
 | --- | --- |
@@ -103,7 +103,7 @@ Tanto **Copiar prompt** como **Copiar configuración** incluyen la clave local e
 | Función | Gandeo Local |
 | --- | --- |
 | Censo, registros manuales, economía y archivo de originales | Funcionan en el ordenador sin conexión. |
-| Chat con un modelo local | Puede funcionar sin conexión una vez instalado y cargado el modelo. |
+| Chat con un modelo local y dictado por voz (TinyASR WASM) | Funcionan sin conexión una vez descargados en el equipo (~34 MB para voz en vivo offline). |
 | Meteorología, mapas en línea, precios externos e IA remota | Requieren internet. Algunas funciones descargan recursos la primera vez. |
 | Envíos desde el móvil, Telegram y correo | La edición local todavía no recibe estos envíos. Puedes pasar el archivo al ordenador y subirlo al panel. |
 | Radar de ayudas | La aplicación de escritorio no ejecuta la búsqueda periódica de Cloud. |
