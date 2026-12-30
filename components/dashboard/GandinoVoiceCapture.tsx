@@ -4,7 +4,14 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Mic, Square, X } from 'lucide-react';
 import { GandeoThinkingOrb } from '@/components/ui/GandeoThinkingOrb';
-import { downsampleTo16k, preloadLocalWhisper, transcribePcmLocally } from '@/lib/ai/local-whisper.client';
+import {
+  createLiveTinyAsrSession,
+  downsampleChunkTo16k,
+  downsampleTo16k,
+  preloadLocalWhisper,
+  transcribePcmLocally,
+  type LiveTinyAsrSession,
+} from '@/lib/ai/local-whisper.client';
 import { cleanVoiceTranscript, trimSilencePcm } from '@/lib/ai/voice-postprocess';
 
 type BrowserSpeechRecognitionEvent = {
@@ -85,6 +92,10 @@ export function GandinoVoiceCapture({ farmId, locale = 'es', disabled, labels, o
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const pcmChunksRef = useRef<Float32Array[]>([]);
+  const streamPendingChunksRef = useRef<Float32Array[]>([]);
+  const streamPendingSamplesRef = useRef<number>(0);
+  const liveTinySessionRef = useRef<LiveTinyAsrSession | null>(null);
+  const liveTinyPreviewRef = useRef<string>('');
   const sampleRateRef = useRef<number>(48_000);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const typingRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -148,7 +159,11 @@ export function GandinoVoiceCapture({ farmId, locale = 'es', disabled, labels, o
       stopNativeRecognition(true);
       if (typingRef.current) clearTimeout(typingRef.current);
       stopAudioGraph();
+      liveTinySessionRef.current?.cancel();
+      liveTinySessionRef.current = null;
       pcmChunksRef.current = [];
+      streamPendingChunksRef.current = [];
+      streamPendingSamplesRef.current = 0;
       if (transcribedTextRef.current) callbacksRef.current.onTranscription(transcribedTextRef.current);
       callbacksRef.current.onBusyChange(false);
     };
@@ -170,7 +185,12 @@ export function GandinoVoiceCapture({ farmId, locale = 'es', disabled, labels, o
     requestRef.current?.abort();
     stopNativeRecognition(true);
     stopAudioGraph();
+    liveTinySessionRef.current?.cancel();
+    liveTinySessionRef.current = null;
+    liveTinyPreviewRef.current = '';
     pcmChunksRef.current = [];
+    streamPendingChunksRef.current = [];
+    streamPendingSamplesRef.current = 0;
     nativeFinalTranscriptRef.current = '';
     nativeInterimTranscriptRef.current = '';
     setMessage(null);
@@ -230,9 +250,17 @@ export function GandinoVoiceCapture({ farmId, locale = 'es', disabled, labels, o
     stopAudioGraph();
     const chunks = pcmChunksRef.current;
     pcmChunksRef.current = [];
+    const trailingStreamChunks = streamPendingChunksRef.current;
+    streamPendingChunksRef.current = [];
+    streamPendingSamplesRef.current = 0;
     const sampleRate = sampleRateRef.current;
+    const liveSession = liveTinySessionRef.current;
+    liveTinySessionRef.current = null;
+    const hadLivePreview = Boolean(liveTinyPreviewRef.current);
+    liveTinyPreviewRef.current = '';
 
     if (!mountedRef.current || cancelledRef.current) {
+      liveSession?.cancel();
       finish();
       return;
     }
@@ -243,22 +271,41 @@ export function GandinoVoiceCapture({ farmId, locale = 'es', disabled, labels, o
     requestRef.current = controller;
 
     try {
-      const rawPcm = downsampleTo16k(chunks, sampleRate);
-      const pcm = trimSilencePcm(rawPcm);
-      const text = await transcribePcmLocally(pcm, {
-        locale: resolvedLocale,
-        signal: controller.signal,
-        onProgress: (percent) => {
-          if (mountedRef.current && !cancelledRef.current) {
-            setDownloadProgress(percent < 100 ? percent : null);
+      let text: string | null = null;
+      if (liveSession) {
+        if (trailingStreamChunks.length > 0) {
+          const tail16k = downsampleChunkTo16k(trailingStreamChunks, sampleRate);
+          if (tail16k.length > 0) {
+            liveSession.pushChunk(tail16k);
           }
-        },
-      });
+        }
+        text = await liveSession.finish(controller.signal);
+      }
+
+      if (text === null) {
+        const rawPcm = downsampleTo16k(chunks, sampleRate);
+        const pcm = trimSilencePcm(rawPcm);
+        text = await transcribePcmLocally(pcm, {
+          locale: resolvedLocale,
+          signal: controller.signal,
+          onProgress: (percent) => {
+            if (mountedRef.current && !cancelledRef.current) {
+              setDownloadProgress(percent < 100 ? percent : null);
+            }
+          },
+        });
+      }
+
       requestRef.current = null;
       if (!mountedRef.current || cancelledRef.current) { finish(); return; }
       const cleaned = cleanVoiceTranscript(text);
       if (!cleaned) throw new Error('empty');
-      writeTranscription(cleaned);
+      if (hadLivePreview) {
+        callbacksRef.current.onTranscription(cleaned);
+        finish();
+      } else {
+        writeTranscription(cleaned);
+      }
     } catch (error) {
       if (mountedRef.current && !cancelledRef.current) {
         console.error('[GandinoVoice] local transcription failed:', error);
@@ -305,7 +352,29 @@ export function GandinoVoiceCapture({ farmId, locale = 'es', disabled, labels, o
       }
       sampleRateRef.current = audioCtx.sampleRate || 48_000;
       pcmChunksRef.current = [];
+      streamPendingChunksRef.current = [];
+      streamPendingSamplesRef.current = 0;
+      liveTinyPreviewRef.current = '';
 
+      liveTinySessionRef.current?.cancel();
+      liveTinySessionRef.current = createLiveTinyAsrSession({
+        locale: resolvedLocale,
+        onPartial: (liveText) => {
+          if (!mountedRef.current || cancelledRef.current) return;
+          const cleaned = cleanVoiceTranscript(liveText);
+          if (cleaned) {
+            liveTinyPreviewRef.current = cleaned;
+            callbacksRef.current.onTranscription(cleaned);
+          }
+        },
+        onProgress: (percent) => {
+          if (mountedRef.current && !cancelledRef.current) {
+            setDownloadProgress(percent < 100 ? percent : null);
+          }
+        },
+      });
+
+      const streamBatchThreshold = Math.max(2048, Math.round(sampleRateRef.current * 0.25));
       const source = audioCtx.createMediaStreamSource(stream);
       const processor = audioCtx.createScriptProcessor(4096, 1, 1);
       const silentGain = audioCtx.createGain();
@@ -315,7 +384,21 @@ export function GandinoVoiceCapture({ farmId, locale = 'es', disabled, labels, o
         if (cancelledRef.current) return;
         const channel = event.inputBuffer.getChannelData(0);
         if (channel && channel.length > 0) {
-          pcmChunksRef.current.push(new Float32Array(channel));
+          const copy = new Float32Array(channel);
+          pcmChunksRef.current.push(copy);
+          if (liveTinySessionRef.current) {
+            streamPendingChunksRef.current.push(copy);
+            streamPendingSamplesRef.current += copy.length;
+            if (streamPendingSamplesRef.current >= streamBatchThreshold) {
+              const batch = streamPendingChunksRef.current;
+              streamPendingChunksRef.current = [];
+              streamPendingSamplesRef.current = 0;
+              const pcm16k = downsampleChunkTo16k(batch, sampleRateRef.current);
+              if (pcm16k.length > 0) {
+                liveTinySessionRef.current.pushChunk(pcm16k);
+              }
+            }
+          }
         }
       };
 
@@ -327,8 +410,10 @@ export function GandinoVoiceCapture({ farmId, locale = 'es', disabled, labels, o
       processorRef.current = processor;
 
       setState('recording');
-      // Warm up cached model in the background while the user is speaking.
-      preloadLocalWhisper(resolvedLocale);
+      // Warm up fallback model if live streaming is not selected for this locale.
+      if (resolvedLocale === 'gl') {
+        preloadLocalWhisper(resolvedLocale);
+      }
       timerRef.current = setTimeout(() => { void stopAndTranscribe(); }, 60_000);
     } catch (error) {
       stopAudioGraph();

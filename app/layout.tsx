@@ -23,10 +23,10 @@ export const metadata: Metadata = {
     siteName: siteConfig.siteName,
     images: [
       {
-        url: `${siteConfig.siteUrl}/brand/gandeo-icon.png`,
-        width: 1254,
-        height: 1254,
-        alt: "Isotipo de Gandeo: una vaca dentro de un libro y un campo.",
+        url: `${siteConfig.siteUrl}/brand/og-gandeo.png`,
+        width: 1200,
+        height: 630,
+        alt: "Gandeo — Software ganadero AI-first para vacuno de carne y leche.",
       },
     ],
     type: "website",
@@ -35,7 +35,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Gandeo — Tu ganadería, ordenada.",
     description: siteConfig.description,
-    images: [`${siteConfig.siteUrl}/brand/gandeo-icon.png`],
+    images: [`${siteConfig.siteUrl}/brand/og-gandeo.png`],
   },
   icons: {
     icon: [

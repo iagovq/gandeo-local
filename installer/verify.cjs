@@ -37,6 +37,9 @@ async function run(){
      }
      await form.locator('button[type=submit]').click();
      await page.waitForURL(/dashboard\?farm=/);
+     await page.getByText('Conecta tu modelo de IA para usar Gandiño').waitFor();
+     await page.getByRole('button',{name:'Entrar en modo avanzado'}).click();
+     await page.waitForURL(/mode=advanced/);
      await page.locator('#dashboard-tour-title').waitFor();
      await page.keyboard.press('Escape');
      const account=page.getByRole('button',{name:'Gandeo Local',exact:true}).first();

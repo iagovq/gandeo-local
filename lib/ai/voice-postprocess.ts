@@ -99,6 +99,22 @@ export type TinyAsrWord = {
   join?: boolean;
 };
 
+export type TinyAsrStreamEvent =
+  | { type: 'commit'; words?: TinyAsrWord[] }
+  | { type: 'replace'; words?: TinyAsrWord[] }
+  | { type: 'partial'; open?: TinyAsrWord[]; tail?: TinyAsrWord[] }
+  | { type: string };
+
+export type TinyAsrStreamState = {
+  committed: TinyAsrWord[];
+  open: TinyAsrWord[];
+  tail: TinyAsrWord[];
+};
+
+export function createTinyAsrStreamState(): TinyAsrStreamState {
+  return { committed: [], open: [], tail: [] };
+}
+
 /**
  * Joins TinyASR word tokens preserving paragraph breaks and `join` flags
  * (tokens attached to the previous word without a space).
@@ -116,4 +132,30 @@ export function joinTinyAsrWords(words: readonly TinyAsrWord[]): string {
     out += (needsSpace ? ' ' : '') + piece;
   }
   return out.trim();
+}
+
+/**
+ * Applies a batch of TinyASR streaming events (`partial`, `commit`, `replace`)
+ * and returns the current live transcript string.
+ */
+export function applyTinyAsrStreamEvents(
+  state: TinyAsrStreamState,
+  events: readonly TinyAsrStreamEvent[],
+): string {
+  for (const event of events) {
+    if (!event || typeof event !== 'object') continue;
+    if (event.type === 'commit' && 'words' in event && Array.isArray(event.words)) {
+      state.committed.push(...event.words);
+      state.open = [];
+      state.tail = [];
+    } else if (event.type === 'replace' && 'words' in event && Array.isArray(event.words)) {
+      state.committed = [...event.words];
+      state.open = [];
+      state.tail = [];
+    } else if (event.type === 'partial') {
+      state.open = 'open' in event && Array.isArray(event.open) ? event.open : [];
+      state.tail = 'tail' in event && Array.isArray(event.tail) ? event.tail : [];
+    }
+  }
+  return joinTinyAsrWords([...state.committed, ...state.open, ...state.tail]);
 }

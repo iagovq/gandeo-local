@@ -1,6 +1,13 @@
 /// <reference lib="webworker" />
 
-import { joinTinyAsrWords, type TinyAsrWord } from './voice-postprocess';
+import {
+  applyTinyAsrStreamEvents,
+  createTinyAsrStreamState,
+  joinTinyAsrWords,
+  type TinyAsrStreamEvent,
+  type TinyAsrStreamState,
+  type TinyAsrWord,
+} from './voice-postprocess';
 
 type AsrResult = { text?: string } | Array<{ text?: string }>;
 type AsrPipeline = {
@@ -17,7 +24,11 @@ type WorkerRequest =
       locale: 'es' | 'gl';
       candidateIdx?: number;
       clearCache?: boolean;
-    };
+    }
+  | { type: 'stream_start'; id: number; locale: 'es' | 'gl'; candidateIdx?: number }
+  | { type: 'stream_chunk'; id: number; audio: Float32Array }
+  | { type: 'stream_finish'; id: number }
+  | { type: 'stream_cancel'; id: number };
 
 type ProgressInfo = {
   file?: string;
@@ -60,6 +71,19 @@ type TinyAsrExports = {
     errPtr: number,
     errLen: number,
   ) => number;
+  tinyasr_clock: () => number;
+  tinyasr_session_new: (
+    model: number,
+    langPtr: number,
+    clock: number,
+    beam: number,
+    paraMode: number,
+    errPtr: number,
+    errLen: number,
+  ) => number;
+  tinyasr_session_push: (session: number, pcmPtr: number, len: number) => number;
+  tinyasr_session_finish: (session: number) => number;
+  tinyasr_session_free: (session: number) => void;
   tinyasr_file_new: (
     model: number,
     langPtr: number,
@@ -96,6 +120,25 @@ let tinyAsrPromise: Promise<TinyAsrRuntime> | null = null;
 let loadedWhisperLabel: string | null = null;
 let activeWhisperPromise: Promise<AsrPipeline> | null = null;
 let transformersConfigured = false;
+
+let activeStreamSession: {
+  id: number;
+  runtime: TinyAsrRuntime;
+  sessionPtr: number;
+  state: TinyAsrStreamState;
+  lastText: string;
+} | null = null;
+
+function disposeActiveStreamSession() {
+  if (!activeStreamSession) return;
+  const { runtime, sessionPtr } = activeStreamSession;
+  activeStreamSession = null;
+  try {
+    runtime.exports.tinyasr_session_free(sessionPtr);
+  } catch {
+    // Ignore free errors on worker cleanup.
+  }
+}
 
 function createProgressEmitter() {
   let lastSentPct = -1;
@@ -532,8 +575,141 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
   const data = event.data;
   if (!data) return;
 
-  const locale: 'es' | 'gl' = data.locale === 'gl' ? 'gl' : 'es';
-  const requestedIdx = typeof data.candidateIdx === 'number' ? data.candidateIdx : 0;
+  const locale: 'es' | 'gl' = 'locale' in data && data.locale === 'gl' ? 'gl' : 'es';
+  const requestedIdx = 'candidateIdx' in data && typeof data.candidateIdx === 'number' ? data.candidateIdx : 0;
+
+  if (data.type === 'stream_cancel') {
+    if (activeStreamSession && activeStreamSession.id === data.id) {
+      disposeActiveStreamSession();
+    }
+    return;
+  }
+
+  if (data.type === 'stream_start') {
+    disposeActiveStreamSession();
+    try {
+      const candidates = await getCandidates(locale);
+      const safeIdx = Math.max(0, Math.min(requestedIdx, candidates.length - 1));
+      const candidate = candidates[safeIdx];
+      if (candidate.engine !== 'tinyasr') {
+        self.postMessage({ type: 'stream_unsupported', id: data.id });
+        return;
+      }
+      const runtime = await ensureTinyAsr();
+      const ex = runtime.exports;
+      const [langPtr, langLen] = allocCString(ex, 'es');
+      const errPtr = ex.tinyasr_alloc(512);
+      new Uint8Array(ex.memory.buffer)[errPtr] = 0;
+      let sessionPtr = 0;
+      let createError = '';
+      try {
+        sessionPtr = ex.tinyasr_session_new(
+          runtime.modelPtr,
+          langPtr,
+          ex.tinyasr_clock(),
+          TINYASR_BEAM_WIDTH,
+          0,
+          errPtr,
+          512,
+        );
+        createError = readCString(ex.memory, errPtr);
+      } finally {
+        ex.tinyasr_dealloc(langPtr, langLen);
+        ex.tinyasr_dealloc(errPtr, 512);
+      }
+      if (!sessionPtr) {
+        throw new Error(createError || 'tinyasr_session_new_failed');
+      }
+      activeStreamSession = {
+        id: data.id,
+        runtime,
+        sessionPtr,
+        state: createTinyAsrStreamState(),
+        lastText: '',
+      };
+      self.postMessage({ type: 'stream_started', id: data.id });
+    } catch (error) {
+      disposeActiveStreamSession();
+      self.postMessage({
+        type: 'stream_error',
+        id: data.id,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+    return;
+  }
+
+  if (data.type === 'stream_chunk') {
+    if (!activeStreamSession || activeStreamSession.id !== data.id || data.audio.length === 0) {
+      return;
+    }
+    try {
+      const { runtime, sessionPtr, state } = activeStreamSession;
+      const ex = runtime.exports;
+      const pcmPtr = ex.tinyasr_alloc(data.audio.length * 4);
+      new Float32Array(ex.memory.buffer, pcmPtr, data.audio.length).set(data.audio);
+      let rawJson = '';
+      try {
+        const resPtr = ex.tinyasr_session_push(sessionPtr, pcmPtr, data.audio.length);
+        rawJson = readCString(ex.memory, resPtr);
+      } finally {
+        ex.tinyasr_dealloc(pcmPtr, data.audio.length * 4);
+      }
+      if (rawJson) {
+        const parsed = JSON.parse(rawJson) as unknown;
+        if (Array.isArray(parsed)) {
+          const text = applyTinyAsrStreamEvents(state, parsed as TinyAsrStreamEvent[]);
+          if (text && text !== activeStreamSession.lastText) {
+            activeStreamSession.lastText = text;
+            self.postMessage({ type: 'stream_partial', id: data.id, text });
+          }
+        }
+      }
+    } catch (error) {
+      disposeActiveStreamSession();
+      self.postMessage({
+        type: 'stream_error',
+        id: data.id,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+    return;
+  }
+
+  if (data.type === 'stream_finish') {
+    if (!activeStreamSession || activeStreamSession.id !== data.id) {
+      self.postMessage({ type: 'stream_error', id: data.id, message: 'tinyasr_stream_inactive' });
+      return;
+    }
+    const { runtime, sessionPtr, state } = activeStreamSession;
+    activeStreamSession = null;
+    try {
+      const ex = runtime.exports;
+      const resPtr = ex.tinyasr_session_finish(sessionPtr);
+      const rawJson = readCString(ex.memory, resPtr);
+      let text = applyTinyAsrStreamEvents(state, []);
+      if (rawJson) {
+        const parsed = JSON.parse(rawJson) as unknown;
+        if (Array.isArray(parsed)) {
+          text = applyTinyAsrStreamEvents(state, parsed as TinyAsrStreamEvent[]);
+        }
+      }
+      self.postMessage({ type: 'result', id: data.id, text });
+    } catch (error) {
+      self.postMessage({
+        type: 'stream_error',
+        id: data.id,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      try {
+        runtime.exports.tinyasr_session_free(sessionPtr);
+      } catch {
+        // Ignore free errors.
+      }
+    }
+    return;
+  }
 
   if (data.type === 'preload') {
     try {
