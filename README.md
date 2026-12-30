@@ -88,11 +88,11 @@ Los proveedores externos reciben el historial y el contexto autorizado de la exp
 
 Con Gandeo Local abierto, un cliente MCP que se ejecute en el mismo ordenador puede consultar una explotación mediante **Streamable HTTP** o **SSE**.
 
-1. Abre **Configuración - Developer Settings** y crea una clave de **Solo lectura** para la explotación.
-2. Configura el cliente con la dirección `http://127.0.0.1:3267/api/mcp` y guarda la clave local en el gestor de secretos del cliente.
+1. Abre **Configuración - Developer Settings** y crea una clave para la explotación (**Solo lectura**, **Lectura y escritura** o **Administrador**).
+2. Pulsa **Copiar prompt** y pégalo en tu IA local en este equipo, o usa **Copiar configuración** para configurarlo en tu cliente MCP con `http://127.0.0.1:3267/api/mcp`.
 3. Pide `describe_access` para comprobar los permisos y la explotación. Después puedes consultar `get_farm_snapshot`.
 
-**Copiar prompt** omite la clave en la edición de escritorio. **Copiar configuración** incluye la clave en el JSON. No pegues la clave ni el JSON en un chat. Si el agente utiliza una IA externa, los resultados pueden salir del ordenador.
+Tanto **Copiar prompt** como **Copiar configuración** incluyen la clave local en la edición de escritorio. Trátalos como secretos privados y no los pegues en chats compartidos ni los envíes a Cloud. Si el agente utiliza una IA externa, los resultados pueden salir del ordenador.
 
 [Guía de MCP local y configuración de Codex](docs/guia-local.md#mcp-en-este-ordenador---045)
 

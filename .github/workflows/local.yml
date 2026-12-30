@@ -24,5 +24,8 @@ jobs:
       - name: Comprobar el acceso local
         run: |
           npm run local:servidor > "$RUNNER_TEMP/gandeo.log" 2>&1 &
-          curl --retry 20 --retry-delay 2 --retry-connrefused -fsSL http://127.0.0.1:3167/es/dashboard -o "$RUNNER_TEMP/login.html"
+          if ! curl --retry 45 --retry-delay 2 --retry-connrefused -fsSL http://127.0.0.1:3167/es/dashboard -o "$RUNNER_TEMP/login.html"; then
+            cat "$RUNNER_TEMP/gandeo.log" || true
+            exit 1
+          fi
           grep -q 'Contraseña local' "$RUNNER_TEMP/login.html"
